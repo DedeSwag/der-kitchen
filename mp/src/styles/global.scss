@@ -2,27 +2,27 @@
 
 /* 主色系 */
 page {
-  --color-primary: #FF6B35;
-  --color-primary-light: #FF8C5A;
-  --color-primary-dark: #E55A28;
-  --color-secondary: #2EC4B6;
-  --color-success: #52C41A;
-  --color-warning: #FAAD14;
-  --color-danger: #FF4D4F;
-  --color-info: #999999;
+  --color-primary: #be461a;
+  --color-primary-light: #fff0e7;
+  --color-primary-dark: #973413;
+  --color-secondary: #277052;
+  --color-success: #277052;
+  --color-warning: #986015;
+  --color-danger: #b64135;
+  --color-info: #756b63;
 
   /* 背景 */
-  --bg-page: #F8F8F8;
+  --bg-page: #faf8f5;
   --bg-card: #FFFFFF;
 
   /* 文字 */
-  --text-primary: #333333;
-  --text-regular: #666666;
-  --text-secondary: #999999;
-  --text-placeholder: #CCCCCC;
+  --text-primary: #292622;
+  --text-regular: #534c45;
+  --text-secondary: #756b63;
+  --text-placeholder: #958a80;
 
   /* 边框 */
-  --border-color: #EEEEEE;
+  --border-color: #ede8e2;
 
   /* 间距 */
   --spacing-xs: 8rpx;
@@ -32,26 +32,28 @@ page {
   --spacing-xl: 48rpx;
 
   /* 圆角 */
-  --radius-sm: 8rpx;
-  --radius-md: 12rpx;
-  --radius-lg: 16rpx;
-  --radius-xl: 24rpx;
+  --radius-sm: 12rpx;
+  --radius-md: 18rpx;
+  --radius-lg: 28rpx;
+  --radius-xl: 36rpx;
 
   /* 字号 */
-  --font-xs: 22rpx;
-  --font-sm: 24rpx;
-  --font-md: 28rpx;
+  --font-xs: 24rpx;
+  --font-sm: 26rpx;
+  --font-md: 29rpx;
   --font-lg: 32rpx;
   --font-xl: 36rpx;
 
+  min-height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
   background-color: var(--bg-page);
   color: var(--text-primary);
   font-size: var(--font-md);
+  font-variant-numeric: tabular-nums;
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', sans-serif;
 }
 
 /* 通用重置 */
-view, text, image {
+view, text, image, scroll-view {
   box-sizing: border-box;
 }
 
@@ -94,40 +96,34 @@ view, text, image {
   flex-direction: column;
 }
 
-/* ===== 动画工具类 ===== */
-
-/* 按压缩放效果 */
-.pressable {
-  transition: transform 0.15s ease;
-  &:active { transform: scale(0.96); }
+.icon { display: block; width: 40rpx; height: 40rpx; flex-shrink: 0; }
+.surface {
+  background: var(--bg-card);
+  border: 1rpx solid var(--border-color);
+  border-radius: var(--radius-lg);
 }
-
-/* 数量弹跳动画 */
-.qty-bounce {
-  animation: bounce 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+.primary-action {
+  background: var(--color-primary);
+  color: #fff;
+  min-height: 88rpx;
+  padding: 0 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 22rpx;
+  font-size: var(--font-md);
+  font-weight: 600;
+  &:active { background: var(--color-primary-dark); }
+  &.disabled { background: #e7e2dc; color: var(--text-secondary); }
 }
-@keyframes bounce {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.3); }
-  100% { transform: scale(1); }
-}
-
-/* 收藏心形动画 */
-.fav-pop {
-  animation: favPop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-}
-@keyframes favPop {
-  0% { transform: scale(1); }
-  30% { transform: scale(1.4); }
-  60% { transform: scale(0.9); }
-  100% { transform: scale(1.2); }
-}
-
-/* 进度条流光 */
-.glow-dot {
-  animation: glowPulse 1.5s ease-in-out infinite;
-}
-@keyframes glowPulse {
-  0%, 100% { box-shadow: 0 0 0 6rpx rgba(255, 107, 53, 0.2); }
-  50% { box-shadow: 0 0 0 12rpx rgba(255, 107, 53, 0.35); }
+.status-tag {
+  border-radius: 12rpx;
+  font-size: var(--font-xs);
+  font-weight: 500;
+  padding: 7rpx 16rpx;
+  color: var(--color-primary);
+  background: var(--color-primary-light);
+  &.completed { color: var(--color-success); background: #edf7f1; }
+  &.cancelled { color: var(--text-secondary); background: #f4f2ee; }
+  &.preparing, &.cooking { color: var(--color-warning); background: #fff6df; }
 }

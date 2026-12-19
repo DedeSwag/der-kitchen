@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KitchenMark from '@/components/KitchenMark.vue'
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
@@ -39,7 +40,7 @@ async function handleLogin() {
   <div class="login-page">
     <div class="login-card">
       <div class="login-header">
-        <span class="logo">🍳</span>
+        <KitchenMark class="logo" />
         <h1>陈哥厨房</h1>
         <p>管理后台</p>
       </div>
@@ -67,15 +68,16 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #FF6B35 100%);
+  background: var(--bg-page);
 }
 
 .login-card {
-  width: 400px;
+  width: min(400px, calc(100% - 32px));
+  border: 1px solid var(--border-color);
   padding: 40px;
   background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+  border-radius: 20px;
+  box-shadow: 0 12px 48px rgba(69, 44, 21, 0.06);
 }
 
 .login-header {
@@ -83,7 +85,8 @@ async function handleLogin() {
   margin-bottom: 32px;
 
   .logo {
-    font-size: 48px;
+    width: 56px;
+    height: 56px;
   }
 
   h1 {

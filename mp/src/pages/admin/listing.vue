@@ -13,11 +13,11 @@
         <text class="group-count">{{ group.dishes.length }}道</text>
       </view>
       <view v-for="dish in group.dishes" :key="dish.id" class="dish-row">
-        <image class="dish-img" :src="dish.imageUrl || '/static/default-dish.png'" mode="aspectFill" />
+        <image class="dish-img" :src="dish.thumbnailUrl || dish.imageUrl || '/static/icons/placeholder.svg'" mode="aspectFill" />
         <text class="dish-name ellipsis">{{ dish.name }}</text>
         <switch
           :checked="dish.isListed"
-          color="#FF6B35"
+          color="#277052"
           @change="handleToggle(dish)"
         />
       </view>
@@ -120,15 +120,15 @@ onShow(() => { loadData() })
 }
 .quick-btn {
   flex: 1;
-  height: 72rpx;
-  border-radius: 36rpx;
+  height: 84rpx;
+  border-radius: 20rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: var(--font-md);
   font-weight: bold;
-  &.on { background: #F6FFED; color: #52C41A; border: 1rpx solid #B7EB8F; }
-  &.off { background: #FFF1F0; color: #FF4D4F; border: 1rpx solid #FFCCC7; }
+  &.on { background: var(--color-primary-light); color: var(--color-primary); }
+  &.off { background: white; color: var(--text-regular); border: 1rpx solid var(--border-color); }
   &:active { opacity: 0.8; }
 }
 
@@ -144,7 +144,7 @@ onShow(() => { loadData() })
   justify-content: space-between;
   align-items: center;
   padding: var(--spacing-md) var(--spacing-lg);
-  background: #fafafa;
+  background: #fff;
   font-size: var(--font-md);
   font-weight: bold;
   border-bottom: 1rpx solid var(--border-color);
@@ -178,4 +178,3 @@ onShow(() => { loadData() })
   color: var(--text-secondary);
 }
 </style>
-

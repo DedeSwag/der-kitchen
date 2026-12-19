@@ -12,6 +12,7 @@
 
 **核心能力：**
 - 用户端：浏览菜品 → 选菜加购 → 确认下单 → 订单跟踪
+- 消息端：接收招聘公告、行情阈值等定时监控提醒
 - 管理员端：接单工作台 → 订单状态流转 → 快速上下架
 
 ---
@@ -31,7 +32,8 @@ mp/
     ├── manifest.json         # 小程序 appid、权限声明
     ├── uni.scss              # uni-app 全局变量
     ├── api/                  # API 接口层
-    │   ├── auth.ts           # 登录/用户信息接口
+    │   ├── auth.ts           # 账号接口
+    │   ├── session.ts        # 微信登录和会话校验
     │   ├── category.ts       # 分类接口
     │   ├── dish.ts           # 菜品接口（用户端 + 管理端）
     │   ├── favorite.ts       # 收藏接口
@@ -69,6 +71,7 @@ mp/
     ├── types/
     │   └── index.ts          # TypeScript 类型定义
     ├── utils/
+    │   ├── transport.ts      # 基础请求和接口错误处理
     │   └── request.ts        # HTTP 请求封装（自动鉴权、401 重登）
     └── static/tab/           # tabBar 图标资源
 ```
@@ -86,6 +89,7 @@ mp/
 | `/pages/order/detail` | 订单详情 | 状态进度、菜品明细、操作按钮 |
 | `/pages/mine/index` | 个人中心 | 头像、收藏入口，Tab 页 |
 | `/pages/mine/favorites` | 我的收藏 | 收藏列表快速加购 |
+| `/pages/mine/messages` | 消息中心 | 监控提醒、未读状态与来源链接 |
 | `/pages/admin/workbench` | 接单工作台 | 管理员接单/推进状态 |
 | `/pages/admin/listing` | 快速上下架 | 管理员批量上下架菜品 |
 
@@ -96,7 +100,7 @@ mp/
 | 订单 | order | `/pages/order/list` |
 | 我的 | mine | `/pages/mine/index` |
 
-> 管理员登录后，第二个 Tab 动态切换为「接单」（跳转 workbench）。
+> 管理员从「我的」进入接单工作台和快速上下架。配置 `VITE_ADMIN_WEB_URL` 后可复制电脑端后台地址。
 
 ---
 
@@ -105,7 +109,7 @@ mp/
 ### 4.1 登录认证
 
 - 采用微信 `wx.login()` 静默登录，用户无感知
-- App.vue `onLaunch` 自动触发登录
+- 页面首次请求时统一登录，已有本地令牌时先校验会话，登录成功后再刷新消息角标
 - Token 存储在 `uni.Storage` + Pinia
 - 请求拦截器自动带 `Authorization: Bearer <token>`
 - 401 时自动尝试重新登录
@@ -114,7 +118,7 @@ mp/
 
 | Store | 职责 |
 |-------|------|
-| `user` | token、用户信息、角色判断、登录/登出、tabBar 切换 |
+| `user` | token、用户信息、角色判断、登录/登出 |
 | `cart` | 购物车菜品列表、数量增减、加菜模式、批量添加（复刻） |
 | `app` | 当前用餐时段（智能默认）、待处理订单数 |
 
@@ -123,7 +127,7 @@ mp/
 - 基础地址：`http://localhost:8080/api/v1`
 - 自动附加 Token
 - 统一错误处理（toast 提示）
-- 401 自动重登录
+- 收到 401 后重新登录，GET 最多自动重试一次，下单、加菜等写操作由用户重新确认
 - 便捷方法：`http.get / http.post / http.put / http.delete`
 
 ### 4.4 数据类型
@@ -178,6 +182,10 @@ cancelled（已取消）
 | GET | `/orders/:id` | 获取订单详情 |
 | POST | `/orders/:id/items` | 临时加菜 |
 | POST | `/orders/:id/cancel` | 取消订单 |
+| GET | `/notifications` | 获取当前用户消息 |
+| GET | `/notifications/unread-count` | 获取未读消息数 |
+| POST | `/notifications/:id/read` | 标记单条消息已读 |
+| POST | `/notifications/read-all` | 全部标记已读 |
 
 ### 管理端
 
@@ -300,14 +308,15 @@ npm run type-check
 ### 8.2 临时加菜流程
 
 ```
-订单详情页 → 点击「临时加菜」 → 购物车进入加菜模式（关联 orderId）
-→ 首页选菜 → 提交加菜 → 返回订单详情
+订单列表或详情 → 点击「临时加菜」 → 首页选菜
+→ 确认加菜（沿用原单餐次、口味和备注） → 返回原订单详情
 ```
 
 ### 8.3 历史订单复刻
 
 ```
-订单列表/详情 → 点击「再来一单」 → 历史菜品批量加入购物车
+订单列表/详情 → 点击「再来一单」 → 对照当前菜单合并同一道菜的份数
+→ 如有不能点或合计超出 20 份的菜品，确认调整后再加入购物车
 → 跳转确认下单页 → 修改/提交
 ```
 

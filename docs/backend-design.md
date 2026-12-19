@@ -122,7 +122,7 @@ server/
 
 ## 三、数据库设计（历史草案）
 
-> 本节以下 DDL 保留用于追溯最初需求，不得执行。其中 `users/categories/dishes/orders/order_items/favorites` 等旧表名和 BIGSERIAL 方案已经废弃。当前唯一数据库设计与执行入口见 [database-baseline.md](./database-baseline.md) 和应用中的 `V1__init.sql`。
+> 本节以下 DDL 保留用于追溯最初需求，不得执行。其中 `users/categories/dishes/orders/order_items/favorites` 等旧表名和 BIGSERIAL 方案已经废弃。当前数据库设计与执行入口见 [database-baseline.md](./database-baseline.md) 和应用中的 Flyway 版本迁移目录。
 
 ### 3.1 ER 关系
 

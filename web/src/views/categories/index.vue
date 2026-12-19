@@ -77,13 +77,12 @@ onMounted(fetchCategories)
 </script>
 
 <template>
-  <div class="categories-page">
+  <div class="categories-page panel">
     <div class="page-header">
-      <h3>分类管理</h3>
+      <span class="subtle">拖动左侧手柄调整菜单分类顺序</span>
       <el-button type="primary" @click="openCreate">+ 新增分类</el-button>
     </div>
 
-    <p class="drag-tip">💡 拖拽卡片即可调整排序</p>
 
     <draggable
       v-model="categories"
@@ -116,7 +115,7 @@ onMounted(fetchCategories)
       </template>
     </draggable>
 
-    <el-empty v-if="!loading && categories.length === 0" description="还没有分类，快去添加吧~" />
+    <el-empty v-if="!loading && categories.length === 0" description="还没有分类" />
 
     <!-- 新增/编辑弹窗 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="400px">
@@ -135,26 +134,16 @@ export default { components: { Rank } }
 </script>
 
 <style scoped lang="scss">
-.categories-page {
-  background: #fff;
-  border-radius: 8px;
-  padding: 24px;
-  min-height: 400px;
-}
+
 
 .page-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
-  h3 { font-size: 16px; margin: 0; }
 }
 
-.drag-tip {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-bottom: 16px;
-}
+
 
 /* ===== 卡片列表 ===== */
 .category-card {
@@ -162,7 +151,8 @@ export default { components: { Rank } }
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
-  background: #fafbfc;
+  background: var(--bg-page);
+  flex-wrap: wrap;
   border: 1px solid var(--border-color);
   border-radius: 8px;
   margin-bottom: 10px;
@@ -194,8 +184,8 @@ export default { components: { Rank } }
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
   font-size: 12px;
   font-weight: bold;
   display: flex;
@@ -224,7 +214,7 @@ export default { components: { Rank } }
 /* 拖拽占位样式 */
 .ghost-card {
   opacity: 0.4;
-  background: #e6f7ff !important;
+  background: var(--color-primary-light) !important;
   border-color: var(--color-primary) !important;
 }
 </style>

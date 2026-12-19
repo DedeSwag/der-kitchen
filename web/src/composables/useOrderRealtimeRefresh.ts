@@ -1,4 +1,4 @@
-import { onActivated, onDeactivated, onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 import { adminRealtime } from '@/services/adminRealtime'
 import type { AdminRealtimeEvent } from '@/types'
 
@@ -19,27 +19,16 @@ export function useOrderRealtimeRefresh(
     }, delay)
   }
 
-  function attach() {
-    if (unsubscribeOrder) return
+  onMounted(() => {
     unsubscribeOrder = adminRealtime.subscribeOrders(event => {
       if (matches(event)) schedule()
     })
     unsubscribeReset = adminRealtime.subscribeReset(schedule)
-  }
+  })
 
-  function detach() {
+  onUnmounted(() => {
     unsubscribeOrder?.()
     unsubscribeReset?.()
-    unsubscribeOrder = null
-    unsubscribeReset = null
-    if (timer !== null) {
-      window.clearTimeout(timer)
-      timer = null
-    }
-  }
-
-  onMounted(attach)
-  onActivated(attach)
-  onDeactivated(detach)
-  onUnmounted(detach)
+    if (timer !== null) window.clearTimeout(timer)
+  })
 }

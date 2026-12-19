@@ -64,6 +64,12 @@ const router = createRouter({
           meta: { title: '数据统计' },
         },
         {
+          path: 'monitor-tasks',
+          name: 'MonitorTasks',
+          component: () => import('@/views/monitor-tasks/index.vue'),
+          meta: { title: '定时监控' },
+        },
+        {
           path: 'settings',
           name: 'Settings',
           component: () => import('@/views/settings/index.vue'),

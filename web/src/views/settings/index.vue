@@ -38,30 +38,21 @@ async function handleChangePwd() {
 
 <template>
   <div class="settings-page">
-    <h3 style="margin-bottom:20px">设置</h3>
 
     <!-- 当前用户卡片 -->
     <el-card style="max-width:500px;margin-bottom:20px">
       <div style="display:flex;align-items:center;gap:16px">
         <el-avatar :size="64" :src="userStore.avatarUrl || undefined">
-          {{ userStore.nickname?.[0] || 'A' }}
+          {{ userStore.nickname?.[0] || '管' }}
         </el-avatar>
         <div>
           <h4>{{ userStore.nickname || '管理员' }}</h4>
-          <p style="color:#999;margin-top:4px">角色：{{ userStore.role === 'admin' ? '管理员' : '普通用户' }}</p>
+          <p class="subtle">角色：{{ userStore.role === 'admin' ? '管理员' : '普通用户' }}</p>
         </div>
       </div>
       <div style="margin-top:16px">
-        <el-button size="small" @click="pwdDialogVisible = true">修改密码</el-button>
+        <el-button type="primary" plain @click="pwdDialogVisible = true">修改密码</el-button>
       </div>
-    </el-card>
-
-    <!-- 家庭成员（预留） -->
-    <el-card style="max-width:500px">
-      <template #header>家庭成员管理</template>
-      <el-tooltip content="二期开放" placement="top">
-        <el-button type="primary" disabled>+ 添加家庭成员</el-button>
-      </el-tooltip>
     </el-card>
 
     <!-- 修改密码弹窗 -->

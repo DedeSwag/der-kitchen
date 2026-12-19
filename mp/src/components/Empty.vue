@@ -1,6 +1,6 @@
 <template>
   <view class="empty-state">
-    <text class="empty-icon">{{ icon }}</text>
+    <image class="empty-icon" :src="'/static/icons/' + (icon || 'dish') + '.svg'" />
     <text class="empty-text">{{ text }}</text>
     <view v-if="actionText" class="empty-action" @tap="$emit('action')">
       <text>{{ actionText }}</text>
@@ -30,7 +30,7 @@ defineEmits<{
 }
 
 .empty-icon {
-  font-size: 80rpx;
+  width: 80rpx; height: 80rpx;
   margin-bottom: var(--spacing-md);
 }
 
@@ -44,7 +44,7 @@ defineEmits<{
   padding: 16rpx 40rpx;
   background: var(--color-primary);
   color: #fff;
-  border-radius: 32rpx;
+  border-radius: 20rpx;
   font-size: var(--font-md);
   &:active { opacity: 0.85; }
 }

@@ -1,5 +1,7 @@
 # 陈哥厨房 (Der Kitchen) - 后端服务
 
+科研通每日自动签到已接入定时监控，账号在后台设置，默认每天北京时间 09:00。使用与浏览器部署见 [科研通签到说明](../docs/ablesci-checkin.md)。
+
 一个私人家庭点餐小程序的后端服务，基于 Spring Boot 3.2 构建，采用 Maven 多模块架构。
 
 ## 技术栈
@@ -7,7 +9,7 @@
 - **Java 17** + Spring Boot 3.2.5
 - **MyBatis-Plus 3.5.6** (ORM)
 - **PostgreSQL 15** (数据库)
-- **Flyway**（空库单一 V1 基线）
+- **Flyway**（V1 基线 + 前向版本迁移）
 - **MinIO** (图片存储)
 - **Sa-Token 1.45.0**（认证与角色鉴权）
 - **Knife4j 4.4** (API 文档)
@@ -35,6 +37,7 @@ server/
         ├── dish/                    # 菜品模块
         ├── order/                   # 订单模块
         ├── notification/            # 订单事件、站内通知与微信异步投递
+        ├── monitor/                 # 动态 Cron、招聘/行情执行器、运行日志
         ├── favorite/                # 收藏模块
         └── stats/                   # 统计模块
 ```
@@ -129,7 +132,9 @@ Authorization: Bearer <token>
 
 ### 数据库迁移
 
-数据库结构由应用启动时的 Flyway 统一管理，唯一初始脚本为 `der-kitchen-app/src/main/resources/db/migration/V1__init.sql`。Docker Compose 不直接执行迁移脚本。旧数据库与当前单一基线不兼容；确认无需保留数据后，应重建空数据库再启动应用。
+数据库结构由应用启动时的 Flyway 统一管理。当前迁移顺序为 `V1__init.sql → V1_1__remove_foreign_keys.sql → V2__monitor_tasks.sql → V3__monitor_multiple_recipients.sql`：已执行的 V1/V2 保持不可变，V1.1 清理 V1 创建的全部外键，V2 增加定时监控和通用消息能力，V3 将无历史数据的监控模块改为多接收人模型。最终结构只保留关联 ID 和查询索引，不使用数据库外键。
+
+只执行过 V1 的现有 Flyway 数据库无需 repair，正常启动应用即可自动执行 V1.1、V2 和 V3；已执行 V2 时只会追加 V3。手工执行 V1 且没有 Flyway 历史记录时，应手工依次运行 V1.1、V2、V3。V3 按监控表无历史数据设计，删除旧单接收人字段，不迁移历史单人任务。Docker Compose 不直接执行迁移脚本。
 
 ### HTTP 错误语义
 
@@ -138,6 +143,8 @@ Authorization: Bearer <token>
 ### 通知、统计与 API 契约
 
 订单事件与通知在同一事务落库，微信消息由可重试后台任务异步投递；统计统一采用上海业务日期并排除取消订单。分页固定使用 `pageNum/pageSize`，响应为 `records/total/pageNum/pageSize`。完整约定见 [通知、统计与 API 契约基线](../docs/notification-stats-api-contract.md)。
+
+定时监控支持招聘网页 CSS Selector 抓取和 JSON 行情阈值检测，后台可动态维护 Cron、立即执行并查看日志，小程序通过消息中心接收提醒。设计与配置语义见 [定时监控与消息中心设计](../docs/scheduled-monitoring.md)。
 
 ### 菜品图片契约
 

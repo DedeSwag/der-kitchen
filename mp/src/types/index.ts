@@ -73,10 +73,14 @@ export interface PageResult<T> {
 
 export interface AdminNotification {
   id: number
-  orderId: number
-  type: 'new_order' | 'items_added' | 'order_cancelled'
+  orderId?: number
+  monitorEventId?: number
+  type: 'new_order' | 'items_added' | 'order_cancelled' | 'monitor_alert'
   title: string
   content: string
+  linkUrl?: string
   read: boolean
   createTime: string
 }
+
+export type UserNotification = AdminNotification

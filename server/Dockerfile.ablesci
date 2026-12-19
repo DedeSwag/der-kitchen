@@ -1,0 +1,9 @@
+# Optional browser-enabled image. Keep this version aligned with playwright in pom.xml.
+FROM mcr.microsoft.com/playwright/java:v1.63.0-noble
+ENV TZ=Asia/Shanghai ABLESCI_DATA_DIR=/home/pwuser/ablesci
+WORKDIR /app
+RUN mkdir -p /home/pwuser/ablesci && chown pwuser:pwuser /home/pwuser/ablesci && chmod 700 /home/pwuser/ablesci
+COPY der-kitchen-app/target/der-kitchen-app.jar app.jar
+USER pwuser
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -1,3 +1,15 @@
+export const mealOptions = [
+  { label: '今日午餐', value: 'today_lunch' },
+  { label: '今日晚餐', value: 'today_dinner' },
+  { label: '明日早餐', value: 'tomorrow_breakfast' },
+  { label: '明日午餐', value: 'tomorrow_lunch' },
+  { label: '明日晚餐', value: 'tomorrow_dinner' },
+]
+
+export const statusLabels: Record<string, string> = {
+  pending: '待接单', preparing: '备菜中', cooking: '烹饪中', completed: '已完成', cancelled: '已取消',
+}
+
 export interface MealRequest {
   mealType: 'breakfast' | 'lunch' | 'dinner'
   mealDate: string

@@ -80,12 +80,59 @@ export interface OrderDetail extends Order {}
 
 export interface AdminNotification {
   id: number
-  orderId: number
-  type: 'new_order' | 'items_added' | 'order_cancelled'
+  orderId?: number
+  monitorEventId?: number
+  type: 'new_order' | 'items_added' | 'order_cancelled' | 'monitor_alert'
   title: string
   content: string
+  linkUrl?: string
   read: boolean
   createTime: string
+}
+
+export type MonitorTaskType = 'recruitment' | 'market_price' | 'ablesci_checkin'
+
+export interface MonitorTask {
+  id: number
+  name: string
+  taskType: MonitorTaskType
+  cronExpression: string
+  recipientIds: number[]
+  recipientNames: string[]
+  enabled: boolean
+  config: Record<string, any>
+  lastRunTime?: string
+  lastSuccessTime?: string
+  nextRunTime?: string
+  lastStatus: 'never' | 'running' | 'success' | 'failed'
+  lastError?: string
+  resultSummary?: string
+  createTime: string
+}
+
+export interface MonitorTaskPayload {
+  name: string
+  taskType: MonitorTaskType
+  cronExpression: string
+  recipientIds: number[]
+  enabled: boolean
+  config: Record<string, any>
+}
+
+export interface MonitorRecipient {
+  id: number
+  nickname: string
+  role: string
+}
+
+export interface MonitorRunLog {
+  id: number
+  triggerMode: 'scheduled' | 'manual'
+  status: 'running' | 'success' | 'failed' | 'skipped'
+  detectedCount: number
+  startedTime: string
+  finishedTime?: string
+  errorMessage?: string
 }
 
 export interface RealtimeBootstrap {

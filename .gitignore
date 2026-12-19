@@ -13,6 +13,10 @@ dist
 dist-ssr
 *.local
 
+# Private browser profiles and credentials (when using a custom local data directory)
+.ablesci/
+.der-kitchen/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

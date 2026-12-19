@@ -11,6 +11,17 @@ import com.der.kitchen.favorite.entity.Favorite;
 import com.der.kitchen.favorite.mapper.FavoriteMapper;
 import com.der.kitchen.file.entity.SysFile;
 import com.der.kitchen.file.mapper.SysFileMapper;
+import com.der.kitchen.monitor.entity.MonitorEvent;
+import com.der.kitchen.monitor.entity.MonitorRunLog;
+import com.der.kitchen.monitor.entity.MonitorTask;
+import com.der.kitchen.monitor.dto.MonitorTaskSaveRequest;
+import com.der.kitchen.monitor.executor.MonitorAlert;
+import com.der.kitchen.monitor.executor.MonitorExecutionResult;
+import com.der.kitchen.monitor.service.MonitorExecutionStore;
+import com.der.kitchen.monitor.service.MonitorTaskService;
+import com.der.kitchen.monitor.mapper.MonitorEventMapper;
+import com.der.kitchen.monitor.mapper.MonitorRunLogMapper;
+import com.der.kitchen.monitor.mapper.MonitorTaskMapper;
 import com.der.kitchen.order.entity.Order;
 import com.der.kitchen.order.entity.OrderItem;
 import com.der.kitchen.order.mapper.OrderItemMapper;
@@ -21,6 +32,7 @@ import com.der.kitchen.notification.mapper.NotificationMapper;
 import com.der.kitchen.notification.mapper.OrderEventMapper;
 import com.der.kitchen.notification.service.WechatDelivery;
 import com.der.kitchen.notification.service.WechatDeliveryStore;
+import com.der.kitchen.notification.service.NotificationService;
 import com.der.kitchen.stats.service.StatsService;
 import com.der.kitchen.stats.vo.DailySummaryVO;
 import com.der.kitchen.stats.vo.StatsOverviewVO;
@@ -44,7 +56,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.containers.wait.strategy.Wait;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -108,6 +122,18 @@ class DatabaseBaselineIntegrationTest {
     @Autowired
     private NotificationMapper notificationMapper;
     @Autowired
+    private MonitorTaskMapper monitorTaskMapper;
+    @Autowired
+    private MonitorRunLogMapper monitorRunLogMapper;
+    @Autowired
+    private MonitorEventMapper monitorEventMapper;
+    @Autowired
+    private MonitorTaskService monitorTaskService;
+    @Autowired
+    private MonitorExecutionStore monitorExecutionStore;
+    @Autowired
+    private NotificationService notificationService;
+    @Autowired
     private WechatDeliveryStore wechatDeliveryStore;
     @Autowired
     private FavoriteMapper favoriteMapper;
@@ -120,6 +146,122 @@ class DatabaseBaselineIntegrationTest {
 
     @Test
     @Transactional
+    void monitorFanOutPersistsRecipientsAndKeepsReadStatesIndependent() {
+        User first = new User();
+        first.setUsername("monitor-first");
+        first.setNickname("接收人一");
+        first.setRole("user");
+        first.setStatus("active");
+        userMapper.insert(first);
+        User second = new User();
+        second.setUsername("monitor-second");
+        second.setNickname("接收人二");
+        second.setRole("user");
+        second.setStatus("active");
+        userMapper.insert(second);
+
+        MonitorTaskSaveRequest request = new MonitorTaskSaveRequest();
+        request.setName("多人招聘提醒");
+        request.setTaskType("recruitment");
+        request.setCronExpression("0 */10 * * * *");
+        request.setEnabled(false);
+        request.setRecipientIds(List.of(first.getId(), second.getId(), first.getId()));
+        request.setConfig(Map.of("url", "https://example.com/jobs", "itemSelector", "li", "titleSelector", "a"));
+        Long taskId = monitorTaskService.create(request).getId();
+        MonitorTask task = monitorTaskMapper.selectById(taskId);
+        assertThat(task.getRecipientIds()).containsExactly(first.getId(), second.getId());
+        assertThat(monitorTaskService.get(taskId).getRecipientNames()).containsExactly("接收人一", "接收人二");
+
+        var state = objectMapper.createObjectNode().put("initialized", true);
+        var result = new MonitorExecutionResult(state, List.of(new MonitorAlert(
+                "new-recruitment", "招聘公告", "新的招聘方案", "https://example.com/jobs/1", state)));
+        monitorExecutionStore.success(task, monitorExecutionStore.start(task, "manual"), result);
+        monitorExecutionStore.success(task, monitorExecutionStore.start(task, "manual"), result);
+
+        var events = monitorEventMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<MonitorEvent>()
+                        .eq(MonitorEvent::getTaskId, taskId));
+        assertThat(events).hasSize(1);
+        var messages = notificationMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Notification>()
+                        .eq(Notification::getMonitorEventId, events.get(0).getId()));
+        assertThat(messages).hasSize(2);
+        assertThat(notificationService.unreadCount(first.getId())).isEqualTo(1);
+        assertThat(notificationService.unreadCount(second.getId())).isEqualTo(1);
+        Notification firstMessage = messages.stream()
+                .filter(message -> message.getRecipientId().equals(first.getId())).findFirst().orElseThrow();
+        notificationService.markRead(first.getId(), firstMessage.getId());
+        assertThat(notificationService.unreadCount(first.getId())).isZero();
+        assertThat(notificationService.unreadCount(second.getId())).isEqualTo(1);
+
+        request.setRecipientIds(List.of(second.getId()));
+        monitorTaskService.update(taskId, request);
+        MonitorTask updated = monitorTaskMapper.selectById(taskId);
+        assertThat(updated.getRecipientIds()).containsExactly(second.getId());
+        assertThat(updated.getRuntimeStateJson()).contains("initialized");
+        assertThat(updated.getConfigVersion()).isEqualTo(task.getConfigVersion() + 1);
+    }
+
+    @Test
+    @Transactional
+    void persistsMonitorStateEventAndGenericNotification() {
+        User recipient = userMapper.selectOne(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<User>()
+                        .eq(User::getUsername, "admin"));
+
+        MonitorTask task = new MonitorTask();
+        task.setName("集成测试行情任务");
+        task.setTaskType("market_price");
+        task.setCronExpression("0 */5 * * * *");
+        task.setRecipientIds(List.of(recipient.getId()));
+        task.setEnabled(true);
+        task.setConfigJson("{\"url\":\"https://example.com\",\"symbol\":\"TEST\"}");
+        task.setRuntimeStateJson("{\"lastPrice\":\"100\"}");
+        task.setConfigVersion(1);
+        task.setLastStatus("never");
+        monitorTaskMapper.insert(task);
+
+        MonitorRunLog runLog = new MonitorRunLog();
+        runLog.setTaskId(task.getId());
+        runLog.setTriggerMode("manual");
+        runLog.setStatus("success");
+        runLog.setDetectedCount(1);
+        runLog.setStartedTime(LocalDateTime.now());
+        runLog.setFinishedTime(LocalDateTime.now());
+        monitorRunLogMapper.insert(runLog);
+
+        MonitorEvent event = new MonitorEvent();
+        event.setTaskId(task.getId());
+        event.setEventKey("integration-event");
+        event.setTitle("测试价格提醒");
+        event.setContent("测试价格已达到阈值");
+        event.setLinkUrl("https://example.com");
+        event.setPayloadJson("{\"price\":101}");
+        event.setDetectedTime(LocalDateTime.now());
+        monitorEventMapper.insert(event);
+
+        Notification notification = new Notification();
+        notification.setMonitorEventId(event.getId());
+        notification.setRecipientId(recipient.getId());
+        notification.setChannel("in_app");
+        notification.setNotificationType("monitor_alert");
+        notification.setTitle(event.getTitle());
+        notification.setContent(event.getContent());
+        notification.setLinkUrl(event.getLinkUrl());
+        notification.setDeliveryStatus("delivered");
+        notification.setAttemptCount(0);
+        notificationMapper.insert(notification);
+
+        assertThat(monitorTaskMapper.selectById(task.getId()).getRuntimeStateJson())
+                .contains("lastPrice");
+        assertThat(monitorTaskMapper.selectById(task.getId()).getRecipientIds())
+                .containsExactly(recipient.getId());
+        assertThat(notificationMapper.selectById(notification.getId()).getMonitorEventId())
+                .isEqualTo(event.getId());
+    }
+
+    @Test
+    @Transactional
     void migratesEmptyDatabaseAndSupportsCoreMapperWrites() {
         List<String> tables = jdbcTemplate.queryForList("""
                 SELECT table_name
@@ -129,7 +271,17 @@ class DatabaseBaselineIntegrationTest {
         assertThat(tables).contains(
                 "sys_user", "sys_file", "dish_category", "dish_info",
                 "biz_order", "biz_order_item", "biz_order_event", "sys_notification",
-                "biz_favorite", "flyway_schema_history");
+                "biz_favorite", "sys_monitor_task", "sys_monitor_run_log",
+                "sys_monitor_event", "flyway_schema_history");
+        Long foreignKeyCount = jdbcTemplate.queryForObject("""
+                SELECT count(*)
+                FROM pg_constraint constraint_info
+                JOIN pg_class relation ON relation.oid = constraint_info.conrelid
+                JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
+                WHERE constraint_info.contype = 'f'
+                  AND namespace.nspname = current_schema()
+                """, Long.class);
+        assertThat(foreignKeyCount).isZero();
         List<String> dishColumns = jdbcTemplate.queryForList("""
                 SELECT column_name FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'dish_info'

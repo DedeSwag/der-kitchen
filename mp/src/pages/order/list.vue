@@ -13,6 +13,7 @@
     <!-- 列表 -->
     <scroll-view
       scroll-y
+      :key="activeTab"
       class="order-scroll"
       refresher-enabled
       :refresher-triggered="refreshing"
@@ -22,15 +23,15 @@
       <OrderCard v-for="order in displayList" :key="order.id" :order="order" />
 
       <!-- 加载更多 -->
-      <view v-if="activeTab === 'history' && hasMore" class="load-more">
+      <view v-if="activeTab === 'history' && loading" class="load-more">
         <text>加载中...</text>
       </view>
 
       <!-- 空状态 -->
       <Empty
         v-if="!loading && displayList.length === 0"
-        :icon="activeTab === 'ongoing' ? '📋' : '🍜'"
-        :text="activeTab === 'ongoing' ? '暂无进行中的订单' : '还没有订单哦，去点菜吧~'"
+        icon="order"
+        :text="activeTab === 'ongoing' ? '暂无进行中的订单' : '还没有历史订单'"
         :action-text="activeTab === 'history' ? '去点菜' : ''"
         @action="goHome"
       />
@@ -39,70 +40,74 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { ref, watch } from 'vue'
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { getOrders } from '@/api/order'
 import type { Order } from '@/types'
 import OrderCard from '@/components/OrderCard.vue'
 import Empty from '@/components/Empty.vue'
 
 const activeTab = ref<'ongoing' | 'history'>('ongoing')
-const ongoingList = ref<Order[]>([])
-const historyList = ref<Order[]>([])
+const displayList = ref<Order[]>([])
 const loading = ref(false)
 const refreshing = ref(false)
-const historyPage = ref(1)
-const hasMore = ref(true)
+let nextPage = 1
+let hasMore = false
+let loadId = 0
+let pollTimer: ReturnType<typeof setInterval> | undefined
 
-const displayList = computed(() => activeTab.value === 'ongoing' ? ongoingList.value : historyList.value)
-
-async function loadOngoing() {
-  try {
-    const res = await getOrders({ status: 'ongoing', pageNum: 1, pageSize: 50 })
-    ongoingList.value = res.records
-  } catch { /* 忽略 */ }
-}
-
-async function loadHistory(reset = false) {
-  if (reset) {
-    historyPage.value = 1
-    hasMore.value = true
-    historyList.value = []
-  }
-  if (!hasMore.value) return
-  try {
-    const res = await getOrders({ status: 'history', pageNum: historyPage.value, pageSize: 10 })
-    historyList.value.push(...res.records)
-    hasMore.value = historyList.value.length < res.total
-    historyPage.value++
-  } catch { /* 忽略 */ }
-}
-
-async function fetchAll() {
+async function loadOrders(pageNum = 1, silent = false) {
+  const id = ++loadId
+  const status = activeTab.value
   loading.value = true
-  await Promise.all([loadOngoing(), loadHistory(true)])
-  loading.value = false
+  try {
+    const res = await getOrders({ status, pageNum, pageSize: status === 'history' ? 10 : 50 }, !silent)
+    if (id !== loadId) return
+    if (pageNum === 1) displayList.value = res.records
+    else displayList.value.push(...res.records)
+    hasMore = displayList.value.length < res.total
+    nextPage = pageNum + 1
+  } catch { /* 保留上一次成功加载的订单 */ }
+  finally { if (id === loadId) loading.value = false }
 }
 
 function onRefresh() {
   refreshing.value = true
-  fetchAll().finally(() => { refreshing.value = false })
+  loadOrders().finally(() => { refreshing.value = false })
 }
 
 function loadMore() {
-  if (activeTab.value === 'history') loadHistory()
+  if (activeTab.value === 'history' && hasMore && !loading.value) loadOrders(nextPage)
 }
 
 function goHome() {
   uni.switchTab({ url: '/pages/home/index' })
 }
 
-onShow(() => { fetchAll() })
+watch(activeTab, () => {
+  displayList.value = []
+  hasMore = false
+  loadOrders()
+})
+
+function stopPoll() {
+  clearInterval(pollTimer)
+}
+
+onShow(() => {
+  stopPoll()
+  loadOrders()
+  pollTimer = setInterval(() => {
+    if (activeTab.value === 'ongoing' && displayList.value.length && !loading.value) loadOrders(1, true)
+  }, 5000)
+})
+onHide(stopPoll)
+onUnload(stopPoll)
 </script>
 
 <style lang="scss" scoped>
 .order-list-page {
-  min-height: 100vh;
+  height: calc(100vh - var(--window-top, 0px) - var(--window-bottom, 0px));
   background: var(--bg-page);
   display: flex;
   flex-direction: column;
@@ -139,7 +144,8 @@ onShow(() => { fetchAll() })
 
 .order-scroll {
   flex: 1;
-  padding: var(--spacing-lg);
+  height: 0;
+  min-height: 0;
 }
 
 .load-more {
@@ -149,13 +155,4 @@ onShow(() => { fetchAll() })
   font-size: var(--font-sm);
 }
 
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 200rpx;
-  .empty-icon { font-size: 80rpx; margin-bottom: var(--spacing-md); }
-  .empty-text { font-size: var(--font-md); color: var(--text-secondary); }
-}
 </style>
-

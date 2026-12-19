@@ -38,12 +38,12 @@ async function fetchData() {
   // 条形图
   if (barChart) {
     barChart.setOption({
-      title: { text: '高频菜品 Top10', left: 'center', textStyle: { fontSize: 14 } },
+      title: { text: '最常点的十道菜', left: 'center', textStyle: { fontSize: 14 } },
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       grid: { left: 100, right: 30, top: 40, bottom: 20 },
-      xAxis: { type: 'value' },
+      xAxis: { type: 'value', minInterval: 1 },
       yAxis: { type: 'category', data: topData.map(d => d.dishName).reverse() },
-      series: [{ type: 'bar', data: topData.map(d => d.totalCount).reverse(), itemStyle: { color: '#FF6B35' } }],
+      series: [{ type: 'bar', barMaxWidth: 20, data: topData.map(d => d.totalCount).reverse(), itemStyle: { color: '#be461a' } }],
     })
   }
 
@@ -52,12 +52,12 @@ async function fetchData() {
     lineChart.setOption({
       title: { text: '每日点餐趋势', left: 'center', textStyle: { fontSize: 14 } },
       tooltip: { trigger: 'axis' },
-      grid: { left: 50, right: 30, top: 40, bottom: 30 },
+      grid: { left: 50, right: 30, top: 48, bottom: 58 },
       xAxis: { type: 'category', data: dailyData.map(d => d.mealDate) },
       yAxis: { type: 'value', minInterval: 1 },
       series: [
-        { name: '订单数', type: 'line', data: dailyData.map(d => d.orderCount), smooth: true, itemStyle: { color: '#FF6B35' } },
-        { name: '菜品数', type: 'line', data: dailyData.map(d => d.dishCount), smooth: true, itemStyle: { color: '#409EFF' } },
+        { name: '订单数', type: 'line', data: dailyData.map(d => d.orderCount), smooth: true, itemStyle: { color: '#be461a' } },
+        { name: '菜品数', type: 'line', data: dailyData.map(d => d.dishCount), smooth: true, itemStyle: { color: '#277052' } },
       ],
       legend: { bottom: 0 },
     })
@@ -89,15 +89,15 @@ onUnmounted(() => {
 <template>
   <div class="stats-page">
     <div class="filter-bar">
-      <el-date-picker v-model="dateRange" type="daterange" range-separator="~"
+      <el-date-picker v-model="dateRange" type="daterange" :clearable="false" range-separator="~"
         start-placeholder="开始" end-placeholder="结束" :shortcuts="shortcuts"
         @change="fetchData" style="width:300px" />
     </div>
     <div class="charts-grid">
-      <div class="chart-card">
+      <div class="chart-card panel">
         <div ref="barChartRef" style="width:100%;height:360px"></div>
       </div>
-      <div class="chart-card">
+      <div class="chart-card panel">
         <div ref="lineChartRef" style="width:100%;height:360px"></div>
       </div>
     </div>
@@ -109,13 +109,8 @@ onUnmounted(() => {
 .filter-bar { margin-bottom: 20px; }
 .charts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
   gap: 20px;
 }
-.chart-card {
-  background: #fff;
-  border-radius: 8px;
-  padding: 16px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
-}
+.chart-card { padding: 18px; }
 </style>

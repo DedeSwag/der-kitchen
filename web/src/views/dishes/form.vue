@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { createDish, updateDish, getDishDetail } from '@/api/dish'
 import { getCategories } from '@/api/category'
@@ -11,8 +11,7 @@ import { Plus } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const route = useRoute()
-const dishId = computed(() => route.params.id ? Number(route.params.id) : null)
-const isEdit = computed(() => !!dishId.value)
+const dishId = route.params.id ? Number(route.params.id) : null
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)
@@ -62,8 +61,8 @@ async function handleSubmit() {
       description: form.value.description,
       cookingTime: form.value.cookingTime,
     }
-    if (isEdit.value) {
-      await updateDish(dishId.value!, payload)
+    if (dishId !== null) {
+      await updateDish(dishId, payload)
       ElMessage.success('修改成功')
     } else {
       await createDish(payload)
@@ -75,16 +74,15 @@ async function handleSubmit() {
 
 onMounted(async () => {
   categories.value = await getCategories()
-  if (isEdit.value) {
-    const dish = await getDishDetail(dishId.value!)
+  if (dishId !== null) {
+    const dish = await getDishDetail(dishId)
     form.value = { name: dish.name, categoryId: dish.categoryId, imageFileId: dish.imageFileId, imageUrl: dish.imageUrl || '', description: dish.description || '', cookingTime: dish.cookingTime ?? undefined }
   }
 })
 </script>
 
 <template>
-  <div class="dish-form-page">
-    <div class="page-header"><h3>{{ isEdit ? '编辑菜品' : '新增菜品' }}</h3></div>
+  <div class="dish-form-page panel">
     <el-form ref="formRef" :model="form" :rules="rules" label-width="100px" style="max-width:600px">
       <el-form-item label="菜品名称" prop="name">
         <el-input v-model="form.name" placeholder="请输入菜品名称" maxlength="20" show-word-limit />
@@ -100,7 +98,7 @@ onMounted(async () => {
           <el-button text type="danger" size="small" @click="removeImage" style="display:block;margin-top:4px">删除</el-button>
         </div>
         <el-upload v-else :show-file-list="false" :http-request="handleUpload" accept=".jpg,.jpeg,.png,.webp">
-          <div v-loading="imageLoading" style="width:120px;height:120px;border:1px dashed #ddd;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;gap:6px;color:#999">
+          <div v-loading="imageLoading" style="width:120px;height:120px;border:1px dashed #ddd;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;gap:6px;color:var(--text-secondary)">
             <el-icon :size="28"><Plus /></el-icon>
             <span style="font-size:12px">上传图片</span>
           </div>
@@ -111,17 +109,12 @@ onMounted(async () => {
       </el-form-item>
       <el-form-item label="烹饪时长">
         <el-input-number v-model="form.cookingTime" :min="1" :max="300" />
-        <span style="margin-left:8px;color:#999">分钟</span>
+        <span style="margin-left:8px;color:var(--text-secondary)">分钟</span>
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" :loading="loading" @click="handleSubmit">{{ isEdit ? '保存修改' : '确认新增' }}</el-button>
+        <el-button type="primary" :loading="loading" @click="handleSubmit">{{ dishId ? '保存修改' : '确认新增' }}</el-button>
         <el-button @click="router.back()">取消</el-button>
       </el-form-item>
     </el-form>
   </div>
 </template>
-
-<style scoped lang="scss">
-.dish-form-page { background:#fff; border-radius:8px; padding:24px; }
-.page-header { margin-bottom:24px; h3 { font-size:18px; } }
-</style>

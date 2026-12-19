@@ -1,32 +1,30 @@
 <template>
   <view class="confirm-page">
-    <!-- 用餐时段 -->
-    <view class="section">
-      <text class="section-title">用餐时段</text>
-      <view class="meal-options">
-        <view
-          v-for="m in mealOptions"
-          :key="m.value"
-          class="meal-option"
-          :class="{ active: selectedMeal === m.value }"
-          @tap="selectedMeal = m.value"
-        >
-          <text>{{ m.label }}</text>
+    <view v-if="extraOrder" class="section surface">
+      <text class="section-title">订单 #{{ extraOrder.id }} · {{ formatMealLabel(extraOrder.mealDate, extraOrder.mealType) }}</text>
+      <text class="extra-note">本次加菜沿用原单的口味、忌口和特殊要求。</text>
+    </view>
+    <view v-else class="section surface">
+      <picker :range="mealOptions" range-key="label" :value="mealIndex" @change="selectMeal">
+        <view class="meal-select">
+          <text>用餐时段</text>
+          <view class="selected">{{ mealOptions[mealIndex].label }}<image class="icon" src="/static/icons/down.svg" /></view>
         </view>
-      </view>
+      </picker>
     </view>
 
     <!-- 已选菜品 -->
-    <view class="section">
-      <text class="section-title">已选菜品</text>
+    <view class="section surface">
+      <text class="section-title">{{ extraOrder ? '本次加菜' : '已选菜品' }}</text>
       <view class="dish-list">
         <view v-for="item in cartStore.items" :key="item.dish.id" class="dish-item">
-          <image class="dish-thumb" :src="item.dish.imageUrl || '/static/default-dish.png'" mode="aspectFill" />
-          <text class="dish-name ellipsis">{{ item.dish.name }}</text>
-          <text class="dish-qty">×{{ item.quantity }}</text>
-          <view class="dish-del" @tap="cartStore.removeDish(item.dish.id)">
-            <text>✕</text>
+          <image class="dish-thumb" :src="item.dish.thumbnailUrl || item.dish.imageUrl || '/static/icons/placeholder.svg'" mode="aspectFill" />
+          <text class="dish-name ellipsis-2">{{ item.dish.name }}</text>
+          <view v-if="unavailableReason(item.dish)" class="unavailable">
+            <text>{{ unavailableReason(item.dish) }}</text>
+            <text class="remove" @tap="cartStore.removeDish(item.dish.id)">移除</text>
           </view>
+          <DishQuantity v-else :dish="item.dish" />
         </view>
       </view>
       <view v-if="cartStore.items.length === 0" class="empty-hint">
@@ -35,8 +33,8 @@
     </view>
 
     <!-- 口味偏好 -->
-    <view class="section">
-      <text class="section-title">口味偏好（可多选）</text>
+    <view v-if="!extraOrder" class="section surface">
+      <text class="section-title">口味偏好</text>
       <view class="tag-group">
         <view
           v-for="tag in flavorOptions"
@@ -51,7 +49,7 @@
     </view>
 
     <!-- 忌口说明 -->
-    <view class="section">
+    <view v-if="!extraOrder" class="section surface">
       <text class="section-title">忌口说明</text>
       <textarea
         v-model="avoidNote"
@@ -62,7 +60,7 @@
     </view>
 
     <!-- 特殊要求 -->
-    <view class="section">
+    <view v-if="!extraOrder" class="section surface">
       <text class="section-title">特殊要求</text>
       <textarea
         v-model="specialNote"
@@ -74,8 +72,9 @@
 
     <!-- 提交按钮 -->
     <view class="submit-wrap">
-      <view class="submit-btn" :class="{ disabled: submitting }" @tap="handleSubmit">
-        <text>{{ submitting ? '提交中...' : '提交订单 🍽️' }}</text>
+      <text>共 {{ cartStore.items.length }} 道菜 · {{ cartStore.totalCount }} 份</text>
+      <view class="submit-btn primary-action" :class="{ disabled: submitting || !cartStore.totalCount }" @tap="handleSubmit">
+        <text>{{ submitting ? '提交中...' : (extraOrder ? '确认加菜' : '提交订单') }}</text>
       </view>
     </view>
 
@@ -85,15 +84,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import DishQuantity from '@/components/DishQuantity.vue'
+import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { useCartStore } from '@/stores/cart'
+import { unavailableReason, useCartStore } from '@/stores/cart'
 import { useAppStore } from '@/stores/app'
 import { createOrder, addOrderItems } from '@/api/order'
-import { toMealRequest } from '@/utils/order'
+import { getDishes } from '@/api/dish'
+import { formatMealLabel, toMealRequest, mealOptions } from '@/utils/order'
 import Confetti from '@/components/Confetti.vue'
 
 const cartStore = useCartStore()
+const extraOrder = cartStore.extraOrder
 const appStore = useAppStore()
 const confettiRef = ref<InstanceType<typeof Confetti>>()
 
@@ -102,22 +104,17 @@ const selectedFlavors = ref<string[]>([])
 const avoidNote = ref('')
 const specialNote = ref('')
 const submitting = ref(false)
-let extraOrderId: number | null = null
+const unavailable = computed(() => cartStore.items.filter(item => unavailableReason(item.dish)))
 
-const mealOptions = [
-  { label: '今日午餐', value: 'today_lunch' },
-  { label: '今日晚餐', value: 'today_dinner' },
-  { label: '明日早餐', value: 'tomorrow_breakfast' },
-  { label: '明日午餐', value: 'tomorrow_lunch' },
-  { label: '明日晚餐', value: 'tomorrow_dinner' },
-]
+const mealIndex = computed(() => mealOptions.findIndex(item => item.value === selectedMeal.value))
+function selectMeal(event: { detail: { value: string | number } }) {
+  selectedMeal.value = mealOptions[Number(event.detail.value)].value
+}
 
 const flavorOptions = ['微辣', '不辣', '少油', '少盐', '清淡']
 
-onLoad((query) => {
-  if (query?.extraOrderId) {
-    extraOrderId = Number(query.extraOrderId)
-  }
+onLoad(() => {
+  if (extraOrder) uni.setNavigationBarTitle({ title: '确认加菜' })
 })
 
 function toggleFlavor(tag: string) {
@@ -125,17 +122,25 @@ function toggleFlavor(tag: string) {
   if (idx >= 0) {
     selectedFlavors.value.splice(idx, 1)
   } else {
+    if (tag === '微辣' || tag === '不辣') {
+      selectedFlavors.value = selectedFlavors.value.filter(value => value !== '微辣' && value !== '不辣')
+    }
     selectedFlavors.value.push(tag)
   }
 }
 
 async function handleSubmit() {
+  if (submitting.value) return
   // 校验
   if (cartStore.items.length === 0) {
     uni.showToast({ title: '请至少选择一道菜', icon: 'none' })
     return
   }
-  if (!selectedMeal.value && !extraOrderId) {
+  if (unavailable.value.length) {
+    uni.showToast({ title: '请先移除不能点的菜品', icon: 'none' })
+    return
+  }
+  if (!selectedMeal.value && !extraOrder) {
     uni.showToast({ title: '请选择用餐时段', icon: 'none' })
     return
   }
@@ -144,14 +149,13 @@ async function handleSubmit() {
   try {
     const items = cartStore.items.map(i => ({ dishId: i.dish.id, quantity: i.quantity }))
 
-    if (extraOrderId) {
-      // 加菜模式
-      await addOrderItems(extraOrderId, items)
-      uni.showToast({ title: '加菜成功！', icon: 'success' })
+    if (extraOrder) {
+      await addOrderItems(extraOrder.id, items)
       cartStore.clear()
-      setTimeout(() => {
-        uni.navigateBack()
-      }, 1200)
+      uni.redirectTo({
+        url: `/pages/order/detail?id=${extraOrder.id}`,
+        success: () => uni.showToast({ title: '加菜成功', icon: 'success' }),
+      })
     } else {
       // 新建订单
       const meal = toMealRequest(selectedMeal.value)
@@ -171,12 +175,26 @@ async function handleSubmit() {
     }
   } catch (e: any) {
     const msg = e?.message || '提交失败'
-    // 13.12 菜品下架/缺货提交时自动提示移除
-    if (msg.includes('下架') || msg.includes('缺货') || msg.includes('不可用')) {
+    if (/下架|未上架|缺货|不可用|不可点/.test(msg)) {
+      // 确认期间菜单可能变动，保留用户已选的其余菜品和备注。
+      const menu = await getDishes().catch(() => null)
+      if (menu) cartStore.syncDishes(menu, true)
+      const names = unavailable.value.map(item => item.dish.name).join('、')
       uni.showModal({
         title: '部分菜品不可用',
-        content: msg + '\n请返回移除后重新提交',
+        content: names ? `${names} 暂时不能点，请移除后重新提交。` : msg,
         showCancel: false,
+      })
+    } else if (extraOrder && e?.code === 409) {
+      uni.showModal({
+        title: '订单状态已变更',
+        content: '这笔订单已不能加菜，是否结束加菜并查看订单？',
+        confirmText: '查看订单',
+        success: ({ confirm }) => {
+          if (!confirm) return
+          cartStore.clear()
+          uni.redirectTo({ url: `/pages/order/detail?id=${extraOrder.id}` })
+        },
       })
     } else {
       uni.showToast({ title: msg, icon: 'none' })
@@ -188,157 +206,31 @@ async function handleSubmit() {
 </script>
 
 <style lang="scss" scoped>
-.confirm-page {
-  min-height: 100vh;
-  background: var(--bg-page);
-  padding-bottom: 180rpx;
-}
-
-.section {
-  background: var(--bg-card);
-  padding: var(--spacing-lg);
-  margin-bottom: var(--spacing-sm);
-}
-
-.section-title {
-  font-size: var(--font-md);
-  font-weight: bold;
-  margin-bottom: var(--spacing-md);
-  display: block;
-}
-
-/* 用餐时段 */
-.meal-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-}
-
-.meal-option {
-  padding: 16rpx 28rpx;
-  border-radius: 32rpx;
-  font-size: var(--font-sm);
-  background: #f5f5f5;
-  color: var(--text-regular);
-  border: 2rpx solid transparent;
-
-  &.active {
-    background: #FFF3ED;
-    color: var(--color-primary);
-    border-color: var(--color-primary);
-  }
-}
-
-/* 菜品列表 */
-.dish-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-sm);
-}
-
-.dish-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm);
-  background: #fafafa;
-  border-radius: var(--radius-md);
-}
-
-.dish-thumb {
-  width: 80rpx;
-  height: 80rpx;
-  border-radius: var(--radius-sm);
-}
-
-.dish-name {
-  flex: 1;
-  font-size: var(--font-md);
-}
-
-.dish-qty {
-  font-size: var(--font-md);
-  color: var(--text-secondary);
-  margin-right: var(--spacing-sm);
-}
-
-.dish-del {
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 50%;
-  background: #f0f0f0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 24rpx;
-  color: var(--text-secondary);
-}
-
-.empty-hint {
-  text-align: center;
-  color: var(--text-secondary);
-  padding: var(--spacing-lg) 0;
-  font-size: var(--font-sm);
-}
-
-/* 口味标签 */
-.tag-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-}
-
+.confirm-page { padding: 24rpx 26rpx calc(168rpx + env(safe-area-inset-bottom)); }
+.section { margin-bottom: 20rpx; padding: 28rpx; }
+.section-title, .meal-select { font-size: 30rpx; font-weight: 600; }
+.section-title { display: block; margin-bottom: 20rpx; }
+.meal-select, .selected, .dish-item, .submit-wrap { display: flex; align-items: center; }
+.meal-select, .submit-wrap { justify-content: space-between; }
+.selected { color: var(--color-primary); gap: 10rpx; }
+.selected .icon { width: 32rpx; height: 32rpx; }
+.dish-item { gap: 14rpx; }
+.dish-item + .dish-item { margin-top: 12rpx; }
+.dish-thumb { width: 84rpx; height: 84rpx; border-radius: 16rpx; }
+.dish-name { flex: 1; }
+.unavailable { color: var(--text-secondary); font-size: var(--font-sm); }
+.remove { display: inline-block; padding: 24rpx 12rpx 24rpx 24rpx; color: var(--color-danger); }
+.extra-note, .empty-hint { font-size: var(--font-sm); color: var(--text-secondary); }
+.tag-group { display: flex; flex-wrap: wrap; gap: 12rpx; }
 .flavor-tag {
-  padding: 12rpx 24rpx;
-  border-radius: 24rpx;
-  font-size: var(--font-sm);
-  background: #f5f5f5;
-  color: var(--text-regular);
-  border: 2rpx solid transparent;
-
-  &.active {
-    background: #FFF3ED;
-    color: var(--color-primary);
-    border-color: var(--color-primary);
-  }
+  padding: 0 22rpx; line-height: 68rpx; font-size: 26rpx; border-radius: 18rpx;
+  background: #f6f4f1; color: var(--text-regular); border: 2rpx solid transparent;
+  &.active { background: var(--color-primary-light); color: var(--color-primary); border-color: currentColor; }
 }
-
-/* 备注输入 */
-.note-input {
-  width: 100%;
-  height: 140rpx;
-  background: #f9f9f9;
-  border-radius: var(--radius-md);
-  padding: var(--spacing-sm);
-  font-size: var(--font-md);
-  line-height: 1.5;
-  box-sizing: border-box;
-}
-
-/* 提交按钮 */
+.note-input { background: var(--bg-page); padding: 16rpx; width: 100%; height: 120rpx; border-radius: var(--radius-md); font-size: var(--font-md); line-height: 1.55; box-sizing: border-box; }
 .submit-wrap {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: var(--spacing-lg);
-  padding-bottom: calc(var(--spacing-lg) + env(safe-area-inset-bottom));
-  background: var(--bg-card);
-  box-shadow: 0 -2rpx 10rpx rgba(0,0,0,0.05);
+  position: fixed; z-index: 5; bottom: 0; left: 0; right: 0; background: white; font-weight: 600;
+  border-top: 1rpx solid var(--border-color); padding: 18rpx 32rpx calc(18rpx + env(safe-area-inset-bottom));
 }
-
-.submit-btn {
-  height: 96rpx;
-  background: var(--color-primary);
-  color: #fff;
-  font-size: var(--font-lg);
-  font-weight: bold;
-  border-radius: 48rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  &.disabled { opacity: 0.6; }
-  &:active:not(.disabled) { opacity: 0.85; }
-}
+.submit-btn { min-width: 268rpx; }
 </style>
-

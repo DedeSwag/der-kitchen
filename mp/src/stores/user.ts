@@ -1,78 +1,72 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { wxLogin, getMe } from '@/api/auth'
-import type { UserInfo } from '@/types'
+import { wxLogin, getMe } from '@/api/session'
+import { isUnauthorized } from '@/utils/transport'
+import type { LoginResponse, UserInfo } from '@/types'
 
 export const useUserStore = defineStore('user', () => {
-  const token = ref(uni.getStorageSync('token') || '')
-  const userInfo = ref<UserInfo | null>(JSON.parse(uni.getStorageSync('userInfo') || 'null'))
+  const token = ref('')
+  const userInfo = ref<UserInfo | null>(null)
+  let loggingIn: Promise<string> | null = null
 
   const isLoggedIn = () => !!token.value
   const isAdmin = () => userInfo.value?.role === 'admin'
 
-  /** 微信静默登录 */
-  async function silentLogin() {
-    // 已有 token，尝试获取用户信息
-    if (token.value) {
+  // 启动、页面加载、过期续登共用一次登录。只有校验过的 token 才能直接使用。
+  function silentLogin(): Promise<string> {
+    if (token.value) return Promise.resolve(token.value)
+    if (!loggingIn) {
+      loggingIn = login().finally(() => { loggingIn = null })
+    }
+    return loggingIn
+  }
+
+  async function login() {
+    const cached = uni.getStorageSync('token')
+    if (cached) {
       try {
-        const info = await getMe()
-        setUser(toUserInfo(info))
-        switchTabBar()
-        return
-      } catch {
-        // token 失效，清除后重新登录
-        token.value = ''
-        uni.removeStorageSync('token')
+        return setSession(cached, await getMe(cached))
+      } catch (error) {
+        if (!isUnauthorized(error)) throw error
+        clearSession()
       }
     }
 
-    // wx.login 获取 code
-    try {
-      const [err, res] = await uni.login({ provider: 'weixin' }) as any
-      if (err || !res?.code) return
-
-      const data = await wxLogin(res.code)
-      token.value = data.token
-      uni.setStorageSync('token', data.token)
-      setUser(toUserInfo(data))
-      switchTabBar()
-    } catch (e) {
-      console.warn('静默登录失败', e)
-    }
+    const { code } = await uni.login({ provider: 'weixin' })
+    if (!code) throw new Error('微信登录失败，请重试')
+    const data = await wxLogin(code)
+    if (!data.token) throw new Error('未获取到登录凭证，请重试')
+    return setSession(data.token, data)
   }
 
-  function setUser(info: UserInfo) {
-    userInfo.value = info
-    uni.setStorageSync('userInfo', JSON.stringify(info))
-  }
-
-  function toUserInfo(data: { userId: number; nickname: string; avatarUrl?: string; role: 'admin' | 'user' }): UserInfo {
-    return {
+  function setSession(value: string, data: LoginResponse) {
+    token.value = value
+    userInfo.value = {
       id: data.userId,
       nickname: data.nickname,
       avatarUrl: data.avatarUrl || '',
       role: data.role,
     }
+    uni.setStorageSync('token', value)
+    uni.setStorageSync('userInfo', JSON.stringify(userInfo.value))
+    return value
   }
 
-  /** 根据角色切换 tabBar */
-  function switchTabBar() {
-    if (!userInfo.value) return
-
-    if (userInfo.value.role === 'admin') {
-      // 管理员：点菜/接单/我的
-      uni.setTabBarItem({ index: 1, text: '接单', iconPath: '/static/tab/admin.png', selectedIconPath: '/static/tab/admin-active.png' })
-    }
-    // 普通用户保持默认 tabBar 即可
-  }
-
-  function logout() {
+  function clearSession() {
     token.value = ''
     userInfo.value = null
     uni.removeStorageSync('token')
     uni.removeStorageSync('userInfo')
+  }
+
+  function invalidateToken(expired: string) {
+    if (expired === token.value) clearSession()
+  }
+
+  function logout() {
+    clearSession()
     uni.reLaunch({ url: '/pages/home/index' })
   }
 
-  return { token, userInfo, isLoggedIn, isAdmin, silentLogin, logout, switchTabBar }
+  return { token, userInfo, isLoggedIn, isAdmin, silentLogin, invalidateToken, logout }
 })

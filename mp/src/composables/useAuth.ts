@@ -9,9 +9,12 @@ export function useAuth() {
 
   /** 确保已登录，未登录则尝试静默登录 */
   async function ensureLogin(): Promise<boolean> {
-    if (userStore.isLoggedIn()) return true
-    await userStore.silentLogin()
-    return userStore.isLoggedIn()
+    try {
+      await userStore.silentLogin()
+      return true
+    } catch {
+      return false
+    }
   }
 
   /** 检查是否为管理员 */

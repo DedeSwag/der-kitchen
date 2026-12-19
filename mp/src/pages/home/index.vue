@@ -3,33 +3,28 @@
     <!-- 网络异常提示 -->
     <NetworkBar @retry="refresh" />
 
-    <!-- 顶部区域 -->
     <view class="header-section">
-      <view class="header-top">
-        <text class="title">🍳 陈哥厨房</text>
-        <text class="date">{{ today }}</text>
+      <view v-if="cartStore.extraOrder" class="extra-mode-banner">
+        <text>正在为订单 #{{ cartStore.extraOrder.id }} 加菜</text>
+        <text class="cancel-extra" @tap="cartStore.clear()">取消加菜</text>
       </view>
-      <!-- 用餐时段 -->
-      <view class="meal-tabs">
-        <view
-          v-for="m in mealOptions"
-          :key="m.value"
-          class="meal-tab"
-          :class="{ active: appStore.selectedMealType === m.value }"
-          @tap="appStore.selectedMealType = m.value"
-        >
-          <text>{{ m.label }}</text>
+      <template v-else>
+        <view class="date">
+          <view class="brand"><image class="icon" src="/static/icons/chef.svg" /></view>
+          <view>
+            <text class="day">{{ dateText }}</text>
+            <text class="weekday">{{ weekday }}</text>
+          </view>
         </view>
-      </view>
+        <picker mode="selector" :range="mealOptions" range-key="label" :value="mealIndex" @change="selectMeal">
+          <view class="meal-picker">
+            {{ mealOptions[mealIndex].label }}
+            <image src="/static/icons/down.svg" class="icon" />
+          </view>
+        </picker>
+      </template>
     </view>
 
-    <!-- 加菜模式提示 -->
-    <view v-if="cartStore.isExtraMode" class="extra-mode-banner">
-      <text>🍽️ 加菜模式 · 为订单 #{{ cartStore.extraOrderId }} 加菜中</text>
-      <view class="cancel-extra" @tap="cartStore.clear()"><text>取消</text></view>
-    </view>
-
-    <!-- 分类Tab -->
     <scroll-view scroll-x class="category-scroll" :show-scrollbar="false">
       <view class="category-tabs">
         <view
@@ -53,21 +48,23 @@
         v-for="dish in filteredDishes"
         :key="dish.id"
         :dish="dish"
-        :favorited="favSet.has(dish.id)"
-        @fav-change="handleFavChange"
       />
     </view>
 
     <!-- 空状态 -->
     <Empty
       v-if="!loading && allDishes.length > 0 && filteredDishes.length === 0"
-      icon="🍜"
       text="该分类暂无菜品"
     />
     <Empty
-      v-if="!loading && allDishes.length === 0"
-      icon="🍳"
-      text="暂无菜品～"
+      v-if="!loading && loadError"
+      :text="loadError"
+      :action-text="userStore.token ? '重新加载' : '重新登录'"
+      @action="refresh"
+    />
+    <Empty
+      v-else-if="!loading && allDishes.length === 0"
+      text="暂无菜品"
     />
 
     <!-- 购物车浮层 -->
@@ -76,14 +73,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useAppStore } from '@/stores/app'
 import { useCartStore } from '@/stores/cart'
+import { useUserStore } from '@/stores/user'
 import { getCategories } from '@/api/category'
 import { getDishes } from '@/api/dish'
-import { getFavorites } from '@/api/favorite'
-import type { Category, Dish } from '@/types'
+import { useFavoritesStore } from '@/stores/favorites'
+import { mealOptions } from '@/utils/order'
+import type { Dish } from '@/types'
 import DishCard from '@/components/DishCard.vue'
 import CartBar from '@/components/CartBar.vue'
 import Skeleton from '@/components/Skeleton.vue'
@@ -92,14 +91,16 @@ import NetworkBar from '@/components/NetworkBar.vue'
 
 const appStore = useAppStore()
 const cartStore = useCartStore()
+const userStore = useUserStore()
 
-const today = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
+const favorites = useFavoritesStore()
+const dateText = ref('')
+const weekday = ref('')
+const mealIndex = computed(() => mealOptions.findIndex(item => item.value === appStore.selectedMealType))
 
-const mealOptions = [
-  { label: '今日午餐', value: 'today_lunch' },
-  { label: '今日晚餐', value: 'today_dinner' },
-  { label: '明日午餐', value: 'tomorrow_lunch' },
-]
+function selectMeal(event: { detail: { value: string | number } }) {
+  appStore.selectedMealType = mealOptions[Number(event.detail.value)].value
+}
 
 // 分类
 const categoryList = ref<({ id: number; name: string })[]>([])
@@ -107,10 +108,8 @@ const activeCategoryId = ref<number>(0) // 0 = 全部
 
 // 菜品
 const allDishes = ref<Dish[]>([])
-const loading = ref(false)
-
-// 收藏集合
-const favSet = ref<Set<number>>(new Set())
+const loading = ref(true)
+const loadError = ref('')
 
 const filteredDishes = computed(() => {
   if (activeCategoryId.value === 0) return allDishes.value
@@ -119,6 +118,7 @@ const filteredDishes = computed(() => {
 
 function switchCategory(id: number) {
   activeCategoryId.value = id
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
 
 async function loadCategories() {
@@ -128,174 +128,55 @@ async function loadCategories() {
   } catch { /* 忽略 */ }
 }
 
-async function loadDishes() {
+async function refresh() {
+  const now = new Date()
+  dateText.value = `${now.getMonth() + 1} 月 ${now.getDate()} 日`
+  weekday.value = '星期' + '日一二三四五六'[now.getDay()]
   loading.value = true
+  loadError.value = ''
   try {
+    await userStore.silentLogin()
+    if (!categoryList.value.length) loadCategories()
+    favorites.refresh().catch(() => {})
     allDishes.value = await getDishes()
-  } catch { /* 忽略 */ }
-  loading.value = false
-}
-
-async function loadFavorites() {
-  try {
-    const list = await getFavorites()
-    favSet.value = new Set(list.map(d => d.id))
-  } catch { /* 忽略 */ }
-}
-
-function handleFavChange(dishId: number, val: boolean) {
-  if (val) {
-    favSet.value.add(dishId)
-  } else {
-    favSet.value.delete(dishId)
+    cartStore.syncDishes(allDishes.value, true)
+  } catch (error) {
+    if (!allDishes.value.length) {
+      loadError.value = error instanceof Error ? error.message : '登录失败，请重试'
+    }
+  } finally {
+    loading.value = false
   }
-  // 触发响应式
-  favSet.value = new Set(favSet.value)
 }
 
-onMounted(() => {
-  loadCategories()
-  loadDishes()
-  loadFavorites()
-})
-
-onShow(() => {
-  // 每次展示时刷新菜品（可能有上下架变动）
-  loadDishes()
-})
-
-function refresh() {
-  loadCategories()
-  loadDishes()
-  loadFavorites()
-}
+onShow(refresh)
 </script>
 
 <style lang="scss" scoped>
-.home-page {
-  min-height: 100vh;
-  background: var(--bg-page);
-  padding-bottom: 200rpx;
+.home-page { min-height: 100vh; padding-bottom: calc(168rpx + env(safe-area-inset-bottom)); }
+.header-section, .date, .extra-mode-banner, .meal-picker { display: flex; align-items: center; }
+.header-section { padding: 20rpx 32rpx 12rpx; justify-content: space-between; background: white; }
+.date { gap: 18rpx; }
+.brand { display: flex; align-items: center; justify-content: center; width: 78rpx; height: 78rpx; border-radius: 26rpx; background: var(--color-primary); }
+.brand .icon { width: 52rpx; height: 52rpx; }
+.day, .weekday { display: block; }
+.day { font-weight: 650; font-size: 34rpx; }
+.weekday { color: var(--text-secondary); font-size: var(--font-xs); margin-top: 2rpx; }
+.meal-picker, .cancel-extra {
+  background: var(--color-primary-light); color: var(--color-primary);
+  border-radius: 22rpx; padding: 0 22rpx; font-size: 28rpx; font-weight: 600; line-height: 80rpx; gap: 10rpx;
 }
-
-/* 顶部 */
-.header-section {
-  background: var(--bg-card);
-  padding: var(--spacing-lg);
-  padding-top: var(--spacing-md);
-}
-
-.header-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-md);
-}
-
-.title {
-  font-size: var(--font-xl);
-  font-weight: bold;
-}
-
-.date {
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-}
-
-/* 用餐时段 */
-.meal-tabs {
-  display: flex;
-  gap: var(--spacing-sm);
-}
-
-.meal-tab {
-  padding: 12rpx 24rpx;
-  border-radius: 32rpx;
-  font-size: var(--font-sm);
-  background: #f5f5f5;
-  color: var(--text-regular);
-  transition: all 0.2s;
-
-  &.active {
-    background: var(--color-primary);
-    color: #fff;
-  }
-}
-
-/* 加菜模式 */
-.extra-mode-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--spacing-sm) var(--spacing-lg);
-  background: #FFF7E6;
-  border-bottom: 1rpx solid #FFE58F;
-  font-size: var(--font-sm);
-  color: #D48806;
-}
-.cancel-extra {
-  padding: 8rpx 20rpx;
-  background: #fff;
-  border-radius: 20rpx;
-  font-size: var(--font-xs);
-  color: var(--text-secondary);
-  border: 1rpx solid var(--border-color);
-}
-
-/* 分类滚动 */
+.meal-picker .icon { width: 32rpx; height: 32rpx; }
+.extra-mode-banner { width: 100%; justify-content: space-between; font-weight: 600; }
 .category-scroll {
-  background: var(--bg-card);
-  white-space: nowrap;
-  border-bottom: 1rpx solid var(--border-color);
+  display: block; position: sticky; top: var(--window-top, 0px); z-index: 5;
+  background: white; white-space: nowrap; border-bottom: 1rpx solid var(--border-color);
 }
-
-.category-tabs {
-  display: inline-flex;
-  padding: var(--spacing-sm) var(--spacing-lg);
-  gap: var(--spacing-lg);
-}
-
+.category-tabs { display: inline-flex; min-width: 100%; padding: 0 20rpx; justify-content: space-between; }
 .cat-tab {
-  font-size: var(--font-md);
-  color: var(--text-regular);
-  padding-bottom: 12rpx;
-  position: relative;
-  flex-shrink: 0;
-
-  &.active {
-    color: var(--color-primary);
-    font-weight: bold;
-
-    &::after {
-      content: '';
-      position: absolute;
-      bottom: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 40rpx;
-      height: 6rpx;
-      background: var(--color-primary);
-      border-radius: 3rpx;
-    }
-  }
+  position: relative; padding: 0 16rpx; text-align: center; line-height: 90rpx; min-width: 96rpx; color: var(--text-secondary);
+  &.active { color: var(--color-primary); font-weight: 600; }
+  &.active::after { content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 48rpx; height: 6rpx; border-radius: 6rpx; background: currentColor; }
 }
-
-/* 菜品网格 */
-.dish-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-md);
-  padding: var(--spacing-lg);
-}
-
-/* 空状态 */
-.empty-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 300rpx;
-  color: var(--text-secondary);
-  font-size: var(--font-md);
-}
+.dish-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 26rpx; gap: 22rpx; }
 </style>
-

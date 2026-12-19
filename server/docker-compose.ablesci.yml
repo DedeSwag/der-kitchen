@@ -1,0 +1,12 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.ablesci
+    init: true
+    shm_size: 512mb
+    volumes:
+      - ablesci_data:/home/pwuser/ablesci
+
+volumes:
+  ablesci_data:

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onActivated } from 'vue'
+import { ref, onMounted } from 'vue'
+import { ArrowDown } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { getDishes, updateDishListing, updateDishStatus, deleteDish } from '@/api/dish'
 import { getCategories } from '@/api/category'
@@ -74,11 +75,10 @@ function handleSearch() { pageNum.value = 1; fetchDishes() }
 function handleReset() { filters.value = { categoryId: undefined, status: undefined, isListed: undefined }; handleSearch() }
 
 onMounted(() => { fetchCategories(); fetchDishes() })
-onActivated(() => { fetchDishes() })
 </script>
 
 <template>
-  <div class="dishes-page">
+  <div class="dishes-page panel">
     <div class="filter-bar">
       <el-select v-model="filters.categoryId" placeholder="分类" clearable style="width:140px">
         <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
@@ -95,11 +95,11 @@ onActivated(() => { fetchDishes() })
       <el-button type="primary" @click="router.push('/dishes/create')" style="margin-left:auto">+ 新增菜品</el-button>
     </div>
 
-    <el-table :data="dishes" v-loading="loading" stripe>
+    <el-table :data="dishes" v-loading="loading" empty-text="没有符合条件的菜品">
       <el-table-column label="图片" width="80">
         <template #default="{ row }">
           <el-image v-if="row.thumbnailUrl || row.imageUrl" :src="row.thumbnailUrl || row.imageUrl" style="width:50px;height:50px;border-radius:6px" fit="cover" />
-          <span v-else style="color:#ccc">无图</span>
+          <span v-else class="subtle">无图</span>
         </template>
       </el-table-column>
       <el-table-column prop="name" label="菜品名称" min-width="140" />
@@ -113,7 +113,7 @@ onActivated(() => { fetchDishes() })
         <template #default="{ row }">
           <el-dropdown trigger="click" @command="(cmd: string) => handleStatusChange(row, cmd)">
             <el-tag :type="getStatusTagType(row.status)" style="cursor:pointer">
-              {{ statusOptions.find(s => s.value === row.status)?.label || row.status }}
+              {{ statusOptions.find(s => s.value === row.status)?.label || row.status }} <el-icon><ArrowDown /></el-icon>
             </el-tag>
             <template #dropdown>
               <el-dropdown-menu>
@@ -136,14 +136,9 @@ onActivated(() => { fetchDishes() })
       </el-table-column>
     </el-table>
 
-    <div style="margin-top:16px;display:flex;justify-content:flex-end">
+    <div class="pagination">
       <el-pagination v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total"
         :page-sizes="[10,20,50]" layout="total,sizes,prev,pager,next" @current-change="fetchDishes" @size-change="fetchDishes" />
     </div>
   </div>
 </template>
-
-<style scoped lang="scss">
-.dishes-page { background:#fff; border-radius:8px; padding:20px; }
-.filter-bar { display:flex; align-items:center; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
-</style>

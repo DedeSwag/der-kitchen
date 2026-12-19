@@ -28,8 +28,9 @@ public class AutoFillHandler implements MetaObjectHandler {
 
     @Override
     public void updateFill(MetaObject metaObject) {
-        this.strictUpdateFill(metaObject, "updateTime", LocalDateTime::now, LocalDateTime.class);
-        this.strictUpdateFill(metaObject, "updateBy", this::getCurrentUsername, String.class);
+        // 先查询再更新时实体已有旧值，strictUpdateFill 只会填充空字段。
+        setFieldValByName("updateTime", LocalDateTime.now(), metaObject);
+        setFieldValByName("updateBy", getCurrentUsername(), metaObject);
     }
 
     private String getCurrentUsername() {

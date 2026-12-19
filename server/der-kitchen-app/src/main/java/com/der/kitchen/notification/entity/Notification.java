@@ -14,11 +14,13 @@ public class Notification extends BaseEntity {
 
     private Long eventId;
     private Long orderId;
+    private Long monitorEventId;
     private Long recipientId;
     private String channel;
     private String notificationType;
     private String title;
     private String content;
+    private String linkUrl;
     private String deliveryStatus;
     private Integer attemptCount;
     private LocalDateTime nextAttemptTime;

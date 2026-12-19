@@ -1,49 +1,47 @@
 <template>
   <view class="detail-page" v-if="order">
     <!-- 状态进度条 -->
-    <view class="progress-section">
-      <view class="progress-bar">
+    <view class="progress-section surface">
+      <view v-if="order.status !== 'cancelled'" class="progress-bar">
         <view v-for="(step, idx) in steps" :key="step.key" class="step" :class="{ done: stepIndex >= idx, current: stepIndex === idx }">
           <view class="step-dot" />
           <text class="step-label">{{ step.label }}</text>
         </view>
       </view>
       <view class="current-status">
-        <text>当前状态：{{ statusLabel }} {{ statusIcon }}</text>
+        <text>订单 #{{ order.id }} · {{ statusLabels[order.status] }}</text>
       </view>
     </view>
 
     <!-- 用餐信息 -->
-    <view class="section">
-      <view class="info-row"><text>📅 {{ mealLabel }}</text></view>
-      <view class="info-row"><text>🕐 下单时间 {{ order.createTime }}</text></view>
+    <view class="section surface">
+      <view class="info-row"><text>用餐时段　{{ mealLabel }}</text></view>
+      <view class="info-row"><text>下单时间　{{ order.createTime.slice(0, 16).replace('T', ' ') }}</text></view>
     </view>
 
     <!-- 菜品明细 -->
-    <view class="section">
+    <view class="section surface">
       <text class="section-title">菜品明细</text>
       <view v-for="item in normalItems" :key="item.id" class="item-row">
-        <image class="item-img" src="/static/default-dish.png" mode="aspectFill" />
         <text class="item-name ellipsis">{{ item.dishName }}</text>
         <text class="item-qty">×{{ item.quantity }}</text>
       </view>
       <!-- 加菜 -->
       <view v-if="extraItems.length > 0" class="extra-divider">
-        <text>── 加菜 ──</text>
+        <text>追加菜品</text>
       </view>
       <view v-for="item in extraItems" :key="item.id" class="item-row extra">
-        <image class="item-img" src="/static/default-dish.png" mode="aspectFill" />
         <text class="item-name ellipsis">{{ item.dishName }}</text>
         <text class="item-qty">×{{ item.quantity }}</text>
       </view>
     </view>
 
     <!-- 备注信息 -->
-    <view v-if="order.tasteTags.length || order.dietaryNotes || order.specialRequests" class="section">
+    <view v-if="order.tasteTags.length || order.dietaryNotes || order.specialRequests" class="section surface">
       <text class="section-title">备注信息</text>
-      <view v-if="order.tasteTags.length" class="note-row"><text>🏷️ 口味：{{ order.tasteTags.join('、') }}</text></view>
-      <view v-if="order.dietaryNotes" class="note-row"><text>🚫 忌口：{{ order.dietaryNotes }}</text></view>
-      <view v-if="order.specialRequests" class="note-row"><text>✨ 特殊：{{ order.specialRequests }}</text></view>
+      <view v-if="order.tasteTags.length" class="note-row"><text>口味　{{ order.tasteTags.join('、') }}</text></view>
+      <view v-if="order.dietaryNotes" class="note-row"><text>忌口　{{ order.dietaryNotes }}</text></view>
+      <view v-if="order.specialRequests" class="note-row"><text>要求　{{ order.specialRequests }}</text></view>
     </view>
 
     <!-- 操作按钮 -->
@@ -66,9 +64,10 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { getOrderDetail, cancelOrder } from '@/api/order'
 import { useCartStore } from '@/stores/cart'
 import type { Order } from '@/types'
-import { formatMealLabel } from '@/utils/order'
+import { formatMealLabel, statusLabels } from '@/utils/order'
 
 const order = ref<Order | null>(null)
+const cartStore = useCartStore()
 let orderId = 0
 let pollTimer: any = null
 
@@ -79,22 +78,12 @@ const steps = [
   { key: 'completed', label: '已完成' },
 ]
 
-const statusMap: Record<string, { label: string; icon: string }> = {
-  pending: { label: '待接单', icon: '⏳' },
-  preparing: { label: '备菜中', icon: '🥬' },
-  cooking: { label: '烹饪中', icon: '🔥' },
-  completed: { label: '已完成', icon: '✅' },
-  cancelled: { label: '已取消', icon: '✗' },
-}
-
 const stepIndex = computed(() => {
   if (!order.value) return -1
   if (order.value.status === 'cancelled') return -1
   return steps.findIndex(s => s.key === order.value!.status)
 })
 
-const statusLabel = computed(() => statusMap[order.value?.status || '']?.label || '')
-const statusIcon = computed(() => statusMap[order.value?.status || '']?.icon || '')
 const mealLabel = computed(() => order.value
   ? formatMealLabel(order.value.mealDate, order.value.mealType)
   : '')
@@ -149,8 +138,8 @@ function stopPoll() {
 }
 
 function handleAddExtra() {
-  const cartStore = useCartStore()
-  cartStore.enterExtraMode(orderId)
+  if (!order.value) return
+  cartStore.enterExtraMode(order.value)
   uni.switchTab({ url: '/pages/home/index' })
 }
 
@@ -182,14 +171,7 @@ async function handleCancel() {
 }
 
 function handleReorder() {
-  if (!order.value) return
-  const cartStore = useCartStore()
-  const dishes = order.value.items.map(i => ({
-    dish: { id: i.dishId, name: i.dishName, imageUrl: '', categoryId: 0, description: '', cookingTime: null, status: 'normal', isListed: true } as any,
-    quantity: i.quantity,
-  }))
-  cartStore.batchAdd(dishes)
-  uni.navigateTo({ url: '/pages/order/confirm' })
+  if (order.value) cartStore.reorder(order.value.items)
 }
 </script>
 
@@ -197,14 +179,14 @@ function handleReorder() {
 .detail-page {
   min-height: 100vh;
   background: var(--bg-page);
-  padding-bottom: 200rpx;
+  padding: 26rpx 26rpx calc(170rpx + env(safe-area-inset-bottom));
 }
 
 /* 进度条 */
 .progress-section {
   background: var(--bg-card);
   padding: var(--spacing-xl) var(--spacing-lg);
-  margin-bottom: var(--spacing-sm);
+  margin-bottom: 22rpx;
 }
 
 .progress-bar {
@@ -244,13 +226,7 @@ function handleReorder() {
 .step.done .step-dot { background: var(--color-primary); }
 .step.current .step-dot {
   background: var(--color-primary);
-  box-shadow: 0 0 0 6rpx rgba(255, 107, 53, 0.2);
-  animation: glowPulse 1.5s ease-in-out infinite;
-}
-
-@keyframes glowPulse {
-  0%, 100% { box-shadow: 0 0 0 6rpx rgba(255, 107, 53, 0.2); }
-  50% { box-shadow: 0 0 0 12rpx rgba(255, 107, 53, 0.35); }
+  box-shadow: 0 0 0 6rpx rgba(190, 70, 26, 0.2);
 }
 
 .step-label {
@@ -274,7 +250,7 @@ function handleReorder() {
 .section {
   background: var(--bg-card);
   padding: var(--spacing-lg);
-  margin-bottom: var(--spacing-sm);
+  margin-bottom: 22rpx;
 }
 .section-title {
   font-size: var(--font-md);
@@ -299,7 +275,6 @@ function handleReorder() {
   &:last-child { border-bottom: none; }
   &.extra { opacity: 0.85; }
 }
-.item-img { width: 72rpx; height: 72rpx; border-radius: var(--radius-sm); }
 .item-name { flex: 1; font-size: var(--font-md); }
 .item-qty { font-size: var(--font-md); color: var(--text-secondary); }
 
@@ -316,6 +291,7 @@ function handleReorder() {
   color: var(--text-regular);
   margin-bottom: 12rpx;
   line-height: 1.5;
+  word-break: break-all;
 }
 
 /* 操作区 */
@@ -333,17 +309,15 @@ function handleReorder() {
 }
 .action-btn {
   flex: 1;
-  height: 80rpx;
-  border-radius: 40rpx;
+  height: 88rpx;
+  border-radius: 22rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: var(--font-md);
   font-weight: bold;
-  &.primary { background: var(--color-primary); color: #fff; }
-  &.secondary { background: #f5f5f5; color: var(--text-primary); }
-  &.danger { background: #FFF1F0; color: var(--color-danger); border: 1rpx solid var(--color-danger); }
+  &.primary, &.secondary { background: var(--color-primary); color: white; }
+  &.danger { background: #f6f4f1; color: var(--text-secondary); order: -1; }
   &:active { opacity: 0.85; }
 }
 </style>
-
