@@ -1,14 +1,10 @@
 <template>
-  <view v-if="show" class="confetti-overlay">
+  <view class="confetti-overlay" aria-hidden="true">
     <view v-for="i in 30" :key="i" class="confetti-piece" :style="getStyle(i)" />
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-
-const show = ref(false)
-
 function getStyle(i: number) {
   const colors = ['#FF6B35', '#FFD700', '#FF4081', '#4CAF50', '#2196F3', '#9C27B0']
   const color = colors[i % colors.length]
@@ -25,13 +21,6 @@ function getStyle(i: number) {
     transform: `rotate(${rotation}deg)`,
   }
 }
-
-function play() {
-  show.value = true
-  setTimeout(() => { show.value = false }, 2500)
-}
-
-defineExpose({ play })
 </script>
 
 <style lang="scss" scoped>
@@ -50,7 +39,7 @@ defineExpose({ play })
   position: absolute;
   top: -20rpx;
   border-radius: 4rpx;
-  animation: confettiFall 2.5s ease-out forwards;
+  animation: confettiFall 1.25s ease-out forwards;
 }
 
 @keyframes confettiFall {

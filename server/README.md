@@ -93,7 +93,9 @@ com.der.kitchen.DerKitchenApplication
 | DB_NAME | 数据库名 | der_kitchen |
 | DB_USERNAME | 数据库用户 | postgres |
 | DB_PASSWORD | 数据库密码 | postgres |
-| MINIO_ENDPOINT | MinIO 地址 | http://localhost:9000 |
+| MINIO_ENDPOINT | 后端上传、删除和校验使用的 MinIO 地址 | http://localhost:9000 |
+| MINIO_PUBLIC_ENDPOINT | 客户端取图的地址，如 `https://files.example.com` | 留空沿用 MINIO_ENDPOINT |
+| MINIO_REGION | 设置公开地址时使用的签名区域，应与存储桶一致 | us-east-1 |
 | MINIO_ACCESS_KEY | MinIO 用户 | minioadmin |
 | MINIO_SECRET_KEY | MinIO 密码 | minioadmin |
 | WX_APP_ID | 微信小程序 AppID | - |
@@ -132,9 +134,11 @@ Authorization: Bearer <token>
 
 ### 数据库迁移
 
-数据库结构由应用启动时的 Flyway 统一管理。当前迁移顺序为 `V1__init.sql → V1_1__remove_foreign_keys.sql → V2__monitor_tasks.sql → V3__monitor_multiple_recipients.sql`：已执行的 V1/V2 保持不可变，V1.1 清理 V1 创建的全部外键，V2 增加定时监控和通用消息能力，V3 将无历史数据的监控模块改为多接收人模型。最终结构只保留关联 ID 和查询索引，不使用数据库外键。
+应用启动时由 Flyway 依次执行尚未应用的迁移。当前版本链为 `V1__init.sql → V1_1__remove_foreign_keys.sql → V2__monitor_tasks.sql → V3__monitor_multiple_recipients.sql → V4__dish_recipes.sql`。V1.1 清理原外键，V2 增加定时监控和通用消息能力，V3 将监控改为多接收人模型并移除原单接收人字段，V4 为菜系与食谱增加字段和索引。已执行的迁移保持不变，Docker Compose 不直接执行迁移脚本。详见[迁移基线](../docs/database-baseline.md)。
 
-只执行过 V1 的现有 Flyway 数据库无需 repair，正常启动应用即可自动执行 V1.1、V2 和 V3；已执行 V2 时只会追加 V3。手工执行 V1 且没有 Flyway 历史记录时，应手工依次运行 V1.1、V2、V3。V3 按监控表无历史数据设计，删除旧单接收人字段，不迁移历史单人任务。Docker Compose 不直接执行迁移脚本。
+### 家庭食谱
+
+菜单分类与菜系分别维护，原有菜品可以继续使用。首次导入完整配图和食谱时，使用[独立导入工具](catalog/README.md)。日常启动不会重新导入。菜系说明、地方菜资料和使用方法见[家庭食谱指南](../docs/recipe-catalog.md)。
 
 ### HTTP 错误语义
 
@@ -147,6 +151,10 @@ Authorization: Bearer <token>
 定时监控支持招聘网页 CSS Selector 抓取和 JSON 行情阈值检测，后台可动态维护 Cron、立即执行并查看日志，小程序通过消息中心接收提醒。设计与配置语义见 [定时监控与消息中心设计](../docs/scheduled-monitoring.md)。
 
 ### 菜品图片契约
+
+手机需要能访问返回的图片链接。Compose 里的 `http://minio:9000` 仅供容器间访问。可以在 Compose 环境中设置 `MINIO_PUBLIC_ENDPOINT=https://files.example.com`，将该域名的根路径转发到 MinIO 对象接口，并原样保留 Host、对象路径和查询参数。请替换为实际的 HTTPS 域名，核对证书和微信平台域名配置。后端会用该域名直接生成短期链接，上传和删除仍使用内网地址。
+
+公开地址不需要开放桶的匿名读取。部署后在手机上分别检查菜单缩略图、食谱大图及预览，确认返回地址没有容器名、回环地址或仅本地可达的端口。日志中避免记录完整的带签名链接。
 
 菜品只持久化 `imageFileId`，对应 `dish_info.image_file_id → sys_file.id`；不保存 URL 或 MinIO 对象键。管理端先通过 `POST /api/common/file/upload` 上传 `files`，再把返回的 `fileId` 作为 `imageFileId` 提交给菜品接口。响应中的 `imageUrl`/`thumbnailUrl` 是动态生成的短期地址。完整规则见 [分类、菜品、文件与收藏闭环基线](../docs/category-dish-file-favorite.md)。
 

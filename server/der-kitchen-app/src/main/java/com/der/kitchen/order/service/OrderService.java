@@ -102,7 +102,8 @@ public class OrderService {
     public PageResult<OrderVO> pageByUser(Long userId, OrderQueryDTO query) {
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
                 .eq(Order::getUserId, userId)
-                .orderByDesc(Order::getCreateTime);
+                .orderByDesc(Order::getCreateTime)
+                .orderByDesc(Order::getId);
         applyFilters(wrapper, query);
         Page<Order> page = orderMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
@@ -111,7 +112,8 @@ public class OrderService {
 
     public PageResult<OrderVO> pageForAdmin(OrderQueryDTO query) {
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
-                .orderByDesc(Order::getCreateTime);
+                .orderByDesc(Order::getCreateTime)
+                .orderByDesc(Order::getId);
         applyFilters(wrapper, query);
         Page<Order> page = orderMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);

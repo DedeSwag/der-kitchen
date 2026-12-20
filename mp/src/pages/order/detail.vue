@@ -1,5 +1,5 @@
 <template>
-  <view class="detail-page" v-if="order">
+  <view v-if="order" class="detail-page">
     <!-- 状态进度条 -->
     <view class="progress-section surface">
       <view v-if="order.status !== 'cancelled'" class="progress-bar">
@@ -21,18 +21,20 @@
 
     <!-- 菜品明细 -->
     <view class="section surface">
-      <text class="section-title">菜品明细</text>
-      <view v-for="item in normalItems" :key="item.id" class="item-row">
-        <text class="item-name ellipsis">{{ item.dishName }}</text>
-        <text class="item-qty">×{{ item.quantity }}</text>
+      <view class="dish-heading">
+        <text>菜品明细</text>
+        <text class="total">{{ summary.dishes }} 道菜 · {{ summary.portions }} 份</text>
       </view>
-      <!-- 加菜 -->
-      <view v-if="extraItems.length > 0" class="extra-divider">
-        <text>追加菜品</text>
-      </view>
-      <view v-for="item in extraItems" :key="item.id" class="item-row extra">
-        <text class="item-name ellipsis">{{ item.dishName }}</text>
-        <text class="item-qty">×{{ item.quantity }}</text>
+      <view v-for="(item, idx) in lines" :key="item.id">
+        <view v-if="item.isExtra && !lines[idx - 1]?.isExtra" class="extra-divider">追加菜品</view>
+        <view class="item-row" @tap="openDish(item.dish)">
+          <view v-if="item.dish" class="item-photo">
+            <DishPhoto :src="item.dish.thumbnailUrl" :fallback="item.dish.imageUrl" :label="item.dishName" lazy />
+          </view>
+          <text class="item-name">{{ item.dishName }}</text>
+          <text class="item-qty">×{{ item.quantity }}</text>
+          <text v-if="item.dish" class="recipe-link" role="button" :aria-label="'查看' + item.dishName + '食谱'">看食谱</text>
+        </view>
       </view>
     </view>
 
@@ -40,7 +42,7 @@
     <view v-if="order.tasteTags.length || order.dietaryNotes || order.specialRequests" class="section surface">
       <text class="section-title">备注信息</text>
       <view v-if="order.tasteTags.length" class="note-row"><text>口味　{{ order.tasteTags.join('、') }}</text></view>
-      <view v-if="order.dietaryNotes" class="note-row"><text>忌口　{{ order.dietaryNotes }}</text></view>
+      <view v-if="order.dietaryNotes" class="note-row"><text class="avoid">忌口　{{ order.dietaryNotes }}</text></view>
       <view v-if="order.specialRequests" class="note-row"><text>要求　{{ order.specialRequests }}</text></view>
     </view>
 
@@ -56,6 +58,9 @@
       </view>
     </view>
   </view>
+  <Empty v-else-if="loadError" icon="order" :text="loadError"
+    :action-text="canRetry ? '重新加载' : '查看订单列表'" @action="recover" />
+  <view v-else class="order-loading">正在加载订单…</view>
 </template>
 
 <script setup lang="ts">
@@ -63,13 +68,23 @@ import { ref, computed } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { getOrderDetail, cancelOrder } from '@/api/order'
 import { useCartStore } from '@/stores/cart'
-import type { Order } from '@/types'
-import { formatMealLabel, statusLabels } from '@/utils/order'
+import type { Dish, Order } from '@/types'
+import { getDishesByIds } from '@/api/dish'
+import { ApiError } from '@/utils/request'
+import DishPhoto from '@/components/DishPhoto.vue'
+import Empty from '@/components/Empty.vue'
+import { formatMealLabel, statusLabels, summarizeItems } from '@/utils/order'
 
 const order = ref<Order | null>(null)
 const cartStore = useCartStore()
 let orderId = 0
-let pollTimer: any = null
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let version = 0
+let menuIds = ''
+let visible = false
+const dishById = ref<Record<number, Dish>>({})
+const loadError = ref('')
+const canRetry = ref(false)
 
 const steps = [
   { key: 'pending', label: '待接单' },
@@ -88,8 +103,16 @@ const mealLabel = computed(() => order.value
   ? formatMealLabel(order.value.mealDate, order.value.mealType)
   : '')
 
-const normalItems = computed(() => order.value?.items?.filter(i => !i.isExtra) || [])
-const extraItems = computed(() => order.value?.items?.filter(i => i.isExtra) || [])
+const lines = computed(() => {
+  const items = order.value?.items || []
+  return [...items.filter(i => !i.isExtra), ...items.filter(i => i.isExtra)]
+    .map(i => ({ ...i, dish: dishById.value[i.dishId] }))
+})
+const summary = computed(() => summarizeItems(order.value?.items || []))
+
+function openDish(dish?: Dish) {
+  if (dish) uni.navigateTo({ url: '/pages/dish/detail?id=' + dish.id })
+}
 
 const actionBtns = computed(() => {
   if (!order.value) return []
@@ -112,35 +135,69 @@ onLoad((query) => {
 })
 
 onShow(() => {
-  if (orderId) loadDetail()
-  startPoll()
+  visible = true
+  menuIds = ''
+  loadDetail()
 })
 onHide(stopPoll)
 onUnload(stopPoll)
 
-async function loadDetail() {
+// 订单按下单时的菜名展示。缩略图和食谱取当前菜单，另行加载，失败不阻塞查单。
+async function loadMenu(data: Order) {
+  const ids = [...new Set(data.items.map(i => i.dishId).filter(Boolean))]
+  const key = ids.join(',')
+  if (!key || menuIds === key) return
+  menuIds = key
   try {
-    order.value = await getOrderDetail(orderId)
-    // 终态停止轮询
-    if (order.value.status === 'completed' || order.value.status === 'cancelled') {
-      stopPoll()
-    }
-  } catch { /* 忽略 */ }
+    const dishes = await getDishesByIds(ids, false)
+    if (visible && key === menuIds) dishById.value = Object.fromEntries(dishes.map(d => [d.id, d]))
+  } catch { /* 图片加载失败时保留原单信息，重新打开页面时再请求 */ }
 }
 
-function startPoll() {
-  stopPoll()
-  pollTimer = setInterval(loadDetail, 5000)
+async function loadDetail() {
+  clearTimeout(pollTimer)
+  const current = ++version
+  loadError.value = ''
+  canRetry.value = false
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) {
+    loadError.value = '订单不存在'
+    return
+  }
+  try {
+    const data = await getOrderDetail(orderId, false)
+    if (current !== version) return
+    order.value = data
+    loadMenu(data)
+  } catch (error) {
+    if (current !== version) return
+    if (error instanceof ApiError && [403, 404].includes(error.code)) {
+      order.value = null
+      loadError.value = '订单不存在或无权查看'
+    } else if (!order.value) {
+      loadError.value = error instanceof Error ? error.message : '订单加载失败'
+      canRetry.value = true
+    }
+  }
+  // 等本次请求结束再调度，避免慢请求覆盖刚撤销或已完成的订单。
+  if (visible && order.value && !['completed', 'cancelled'].includes(order.value.status)) {
+    pollTimer = setTimeout(loadDetail, 5000)
+  }
+}
+
+function recover() {
+  if (canRetry.value) loadDetail()
+  else uni.switchTab({ url: '/pages/order/list' })
 }
 
 function stopPoll() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+  visible = false
+  version++
+  clearTimeout(pollTimer)
 }
 
 function handleAddExtra() {
   if (!order.value) return
   cartStore.enterExtraMode(order.value)
-  uni.switchTab({ url: '/pages/home/index' })
 }
 
 async function handleCancel() {
@@ -157,7 +214,6 @@ async function handleCancel() {
           loadDetail()
         } catch (e: any) {
           const msg = e?.message || '撤销失败'
-          // 13.13 区分撤销失败原因
           if (msg.includes('已接单') || msg.includes('已开始')) {
             uni.showToast({ title: '订单已被接单，无法撤销', icon: 'none', duration: 2000 })
           } else {
@@ -265,25 +321,22 @@ function handleReorder() {
   margin-bottom: 8rpx;
 }
 
-/* 菜品行 */
+.order-loading { padding: 90rpx 0; text-align: center; color: var(--text-secondary); }
+.dish-heading, .item-row { display: flex; align-items: center; }
+.dish-heading { justify-content: space-between; font-weight: 600; margin-bottom: 16rpx; }
+.total { font-size: var(--font-sm); color: var(--text-secondary); font-weight: 400; }
 .item-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) 0;
-  border-bottom: 1rpx solid var(--border-color);
-  &:last-child { border-bottom: none; }
-  &.extra { opacity: 0.85; }
+  gap: 16rpx;
+  min-height: 104rpx;
+  padding: 12rpx 0;
+  border-top: 1rpx solid var(--border-color);
 }
-.item-name { flex: 1; font-size: var(--font-md); }
+.item-photo { position: relative; flex: none; overflow: hidden; width: 76rpx; height: 76rpx; border-radius: 16rpx; }
+.item-name { flex: 1; min-width: 0; font-size: var(--font-md); line-height: 1.45; overflow-wrap: anywhere; }
 .item-qty { font-size: var(--font-md); color: var(--text-secondary); }
-
-.extra-divider {
-  text-align: center;
-  padding: var(--spacing-md) 0;
-  font-size: var(--font-xs);
-  color: var(--text-secondary);
-}
+.recipe-link { color: var(--color-primary); font-size: var(--font-sm); margin-left: 12rpx; }
+.extra-divider { margin: 14rpx 0; font-size: var(--font-xs); color: var(--text-secondary); }
+.avoid { color: var(--color-danger); }
 
 /* 备注 */
 .note-row {

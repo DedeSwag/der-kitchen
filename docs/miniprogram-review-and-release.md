@@ -2,7 +2,9 @@
 
 梳理日期：2026-10-04。以当前工作区代码为准，包含工作区内尚未提交的消息中心及监控相关改动。
 
-## 1. 当前结论与验证范围
+> **点餐功能更新**　下方保留最初的代码审查记录，其中部分问题已经修复。当前的筛选、食谱、订单、测试步骤及验收范围见[小程序说明](../mp/README.md#77-回归检查)。图片内外网地址的配置见[后端说明](../server/README.md#菜品图片契约)。测试号和隔离账号不覆盖正式微信身份、真机域名校验或订阅消息送达。
+
+## 1. 初次审查结论与验证范围
 
 项目已具备家庭点餐的主要业务页面，前后端接口也已有实现，但还不能将“编译通过”等同于“可以直接上线”。首先需要修复登录、启动时序和若干跳转问题，然后完成真实微信账号、后端与图片域名的联调。
 
@@ -116,7 +118,7 @@ Web 管理端有独立实时通知实现；不能据此认为小程序也使用�
 | 首屏请求没有等待登录 | `App.vue` 异步登录；`home/index.vue` 在 `onMounted/onShow` 直接请求 | 冷启动可能先发无 Token 请求，出现 401、空列表；建立共享登录 Promise，受保护请求/页面等待登录完成，并防止并发重复登录 |
 | 401 重登状态不完整 | `request.ts` 只删 Storage、异步重登、拒绝原请求，重登只写 Storage | Pinia Token/用户可能仍旧，页面数据不会自动恢复；统一由用户 Store 维护会话，失败明确清理状态；成功后重新加载读取数据，写操作避免盲目自动重放 |
 | 默认构建访问 localhost | `request.ts` 的兜底地址，本次无生产环境覆盖 | 手机上的 localhost 指手机自身；发布前注入真实 HTTPS API 地址并重新构建 |
-| Docker 图片 URL 带内部主机名 | Compose 固定 `MINIO_ENDPOINT=http://minio:9000`，同一个 MinioClient 用于预签名 | 手机无法解析 `minio`；配置能被客户端访问的 HTTPS 文件域名，或拆分内部访问与外部签名客户端。不要生成签名后简单替换域名，可能破坏签名 |
+| Docker 图片地址 | 存储端点仍可用 `http://minio:9000`，下载签名地址支持单独配置 | 为 `MINIO_PUBLIC_ENDPOINT` 提供手机可达的 HTTPS 文件域名，`MINIO_REGION` 对应桶区域。留空会沿用内网端点。保持代理的 Host、路径和查询参数不变 |
 | 开发配置包含明文远程凭据 | `server/.../application-dev.yml` | 迁移到本机环境变量或未跟踪配置；如为有效凭据，应轮换。此文档不复述具体值 |
 
 Vue 3 Promise 语义已经同时对照本项目安装的 `@dcloudio/uni-mp-weixin` 运行时代码与 [DCloud API 文档](https://uniapp.dcloud.net.cn/api/)；这不是仅凭旧 README 作出的推测。
@@ -248,7 +250,7 @@ Java 服务使用 prod profile，配置正式数据库、MinIO、微信凭据、
 
 启用订阅提醒时补充 `WX_SUBSCRIBE_ENABLED`、模板 ID、字段名与 `WX_SUBSCRIBE_PAGE=pages/admin/workbench` 等配置；微信 access_token 接口所需的服务端出口 IP 白名单也应在微信后台核对。
 
-现有 Dockerfile 复制已构建 JAR，因此先执行 `mvn clean verify`，再构建镜像。现有 Compose 需要先修正公开图片 URL 和订阅变量传递，不能认为原样执行即可上线。
+现有 Dockerfile 复制已构建 JAR，因此先执行 `mvn clean verify`，再构建镜像。使用 Compose 时需提供公开图片域名，并核对订阅变量是否已传入服务。
 
 Web 后台也要独立构建部署。Vite 开发代理不随静态产物上线，需要在 Web 站点的反向代理中转发 `/api` 到 Java 服务。
 

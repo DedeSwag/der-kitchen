@@ -2,11 +2,14 @@ import request from '@/utils/request'
 import type { Dish, PageResult } from '@/types'
 
 export type DishCreatePayload = Pick<Dish, 'name' | 'categoryId' | 'imageFileId'>
-  & Partial<Pick<Dish, 'description' | 'cookingTime'>>
+  & Partial<Pick<Dish, 'description' | 'cookingTime' | 'cuisineId' | 'region' | 'servings' | 'ingredients' | 'steps'>>
 export type DishUpdatePayload = Partial<DishCreatePayload>
 
 export function getDishes(params: {
   categoryId?: number
+  cuisineId?: number
+  keyword?: string
+  maxCookingTime?: number
   status?: string
   isListed?: boolean
   pageNum?: number

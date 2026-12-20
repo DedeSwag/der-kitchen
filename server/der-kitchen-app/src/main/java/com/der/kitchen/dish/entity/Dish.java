@@ -15,6 +15,11 @@ public class Dish extends BaseEntity {
     /** 关联 sys_file 表的文件 ID，访问地址在响应时动态解析 */
     private Long imageFileId;
     private Long categoryId;
+    private Long cuisineId;
+    private String region;
+    private Integer servings;
+    private String ingredients;
+    private String steps;
     private Integer cookingTime;
     private String status;
     private Boolean isListed;

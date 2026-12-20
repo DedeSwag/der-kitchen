@@ -14,6 +14,14 @@ public class MinioProperties {
 
     @NotBlank
     private String endpoint;
+
+    /** 客户端直连的文件域名，留空时沿用内部端点。 */
+    private String publicEndpoint;
+
+    /** 显式指定下载签名区域，避免经公网域名查询桶区域。 */
+    @NotBlank
+    private String region = "us-east-1";
+
     @NotBlank
     private String accessKey;
     @NotBlank

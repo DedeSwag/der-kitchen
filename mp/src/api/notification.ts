@@ -7,11 +7,11 @@ export interface SubscriptionConfig {
 }
 
 export function getSubscriptionConfig() {
-  return http.get<SubscriptionConfig>('/admin/notifications/subscription-config')
+  return request<SubscriptionConfig>({ url: '/admin/notifications/subscription-config', showError: false })
 }
 
 export function getAdminNotifications(params?: { afterId?: number; limit?: number }) {
-  return http.get<AdminNotification[]>('/admin/notifications', params)
+  return request<AdminNotification[]>({ url: '/admin/notifications', data: params, showError: false })
 }
 
 export function getUnreadNotificationCount() {
@@ -19,7 +19,7 @@ export function getUnreadNotificationCount() {
 }
 
 export function markNotificationRead(id: number) {
-  return http.post<void>(`/admin/notifications/${id}/read`)
+  return request<void>({ url: `/admin/notifications/${id}/read`, method: 'POST', showError: false })
 }
 
 export function markAllNotificationsRead() {

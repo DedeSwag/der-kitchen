@@ -1,9 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { getDishes } from '@/api/dish'
+import { getDishesByIds } from '@/api/dish'
+import { formatMealLabel } from '@/utils/order'
 import type { CartItem, Dish, Order, OrderItem } from '@/types'
 
 export const MAX_QUANTITY = 20
+const MAX_DISHES = 50
 
 export function unavailableReason(dish: Dish | null | undefined) {
   if (!dish?.isListed) return '已下架'
@@ -15,6 +17,7 @@ export const useCartStore = defineStore('cart', () => {
   const items = ref<CartItem[]>([])
 
   const extraOrder = ref<Order | null>(null)
+  const submitting = ref(false)
 
   const totalCount = computed(() => items.value.reduce((sum, i) => sum + i.quantity, 0))
 
@@ -22,6 +25,10 @@ export const useCartStore = defineStore('cart', () => {
   function addDish(dish: Dish) {
     if (unavailableReason(dish)) return false
     const exist = items.value.find(i => i.dish.id === dish.id)
+    if (!exist && items.value.length >= MAX_DISHES) {
+      uni.showToast({ title: `一次最多选${MAX_DISHES}道菜`, icon: 'none' })
+      return false
+    }
     if (exist && exist.quantity >= MAX_QUANTITY) {
       uni.showToast({ title: `每道菜最多选${MAX_QUANTITY}份`, icon: 'none' })
       return false
@@ -35,13 +42,20 @@ export const useCartStore = defineStore('cart', () => {
     return true
   }
 
-  /** 收藏和详情只提供部分菜品，只有完整菜单里消失的菜才算下架。 */
-  function syncDishes(dishes: Dish[], fullMenu = false) {
+  /** 分页或收藏只更新已返回的菜品。按 ID 刷新时，才判断这批菜中哪些已下架。 */
+  function syncDishes(dishes: Dish[], requestedIds: number[] = []) {
+    const byId = new Map(dishes.map(d => [d.id, d]))
+    const requested = new Set(requestedIds)
     for (const item of items.value) {
-      const latest = dishes.find(dish => dish.id === item.dish.id)
+      const latest = byId.get(item.dish.id)
       if (latest) item.dish = latest
-      else if (fullMenu) item.dish = { ...item.dish, isListed: false }
+      else if (requested.has(item.dish.id)) item.dish = { ...item.dish, isListed: false }
     }
+  }
+
+  async function refreshDishes() {
+    const ids = items.value.map(item => item.dish.id)
+    if (ids.length) syncDishes(await getDishesByIds(ids), ids)
   }
 
   /** 减少数量 */
@@ -70,17 +84,68 @@ export const useCartStore = defineStore('cart', () => {
     extraOrder.value = null
   }
 
-  /** 进入加菜模式 */
-  function enterExtraMode(order: Order) {
-    items.value = []
+  // 提交途中可能返回点菜页。以原购物车行和份数为准，保留后来新增或重新选的菜。
+  async function checkout(send: (lines: { dishId: number; quantity: number }[]) => Promise<Order>) {
+    if (submitting.value) throw new Error('上一份菜单还在提交中')
+    if (!items.value.length) throw new Error('请至少选择一道菜')
+    const extra = extraOrder.value
+    const selected = new Map(items.value.map(item => [item, item.quantity] as const))
+    const lines = items.value.map(item => ({ dishId: item.dish.id, quantity: item.quantity }))
+    const servings = totalCount.value
+    submitting.value = true
+    try {
+      const order = await send(lines)
+      for (const item of items.value) item.quantity -= selected.get(item) ?? 0
+      items.value = items.value.filter(item => item.quantity > 0)
+      if (!items.value.length && extraOrder.value === extra) extraOrder.value = null
+      return {
+        id: order.id, meal: formatMealLabel(order.mealDate, order.mealType),
+        dishes: lines.length, servings,
+      }
+    } finally {
+      submitting.value = false
+    }
+  }
+
+  async function confirmReplace(action: string) {
+    if (!items.value.length) return true
+    const { confirm } = await uni.showModal({
+      title: '购物车里还有菜',
+      content: `${action}会清空当前已选的 ${items.value.length} 道菜，是否继续？`,
+      confirmText: '继续',
+    })
+    return confirm
+  }
+
+  async function enterExtraMode(order: Order) {
+    if (extraOrder.value?.id !== order.id) {
+      if (!await confirmReplace('临时加菜')) return
+      items.value = []
+    }
     extraOrder.value = order
+    uni.switchTab({ url: '/pages/home/index' })
+  }
+
+  async function exitExtraMode() {
+    if (await confirmReplace('取消加菜')) clear()
+  }
+
+  let reordering = false
+  async function reorder(lines: OrderItem[]) {
+    if (reordering) return
+    reordering = true
+    try {
+      await confirmReorder(lines)
+    } finally {
+      reordering = false
+    }
   }
 
   /** 原单和历次加菜可能包含同一道菜，按当前菜单合并后再确认。 */
-  async function reorder(lines: OrderItem[]) {
+  async function confirmReorder(lines: OrderItem[]) {
     let dishes: Dish[]
     try {
-      dishes = await getDishes()
+      dishes = await getDishesByIds([...new Set(lines.map(line => line.dishId))])
     } catch {
       return // 请求层已提示，保留原购物车
     }
@@ -92,6 +157,10 @@ export const useCartStore = defineStore('cart', () => {
       const reason = unavailableReason(dish)
       if (!dish || reason) {
         changes.add(`${line.dishName}${reason}，已跳过`)
+        continue
+      }
+      if (!selected.has(dish.id) && selected.size >= MAX_DISHES) {
+        changes.add(`单次最多点${MAX_DISHES}道菜，超出的菜品请另行加菜`)
         continue
       }
       const quantity = (selected.get(dish.id)?.quantity || 0) + line.quantity
@@ -107,23 +176,29 @@ export const useCartStore = defineStore('cart', () => {
       })
       if (!confirm) return
     }
-    if (!selected.size) return
+    if (!selected.size || !await confirmReplace('再来一单')) return
     extraOrder.value = null
     items.value = [...selected.values()]
-    uni.navigateTo({ url: '/pages/order/confirm' })
+    await uni.navigateTo({ url: '/pages/order/confirm' }).catch(() => {
+      uni.showToast({ title: '已加入购物车，请从点菜页确认', icon: 'none' })
+    })
   }
 
   return {
     items,
     extraOrder,
     totalCount,
+    submitting,
+    checkout,
     addDish,
     syncDishes,
+    refreshDishes,
     minusDish,
     getQuantity,
     removeDish,
     clear,
     enterExtraMode,
+    exitExtraMode,
     reorder,
   }
 })

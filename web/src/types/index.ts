@@ -25,7 +25,12 @@ export interface UserInfo {
   avatarUrl: string
 }
 
+export type CategoryKind = 'menu' | 'cuisine'
+
 export interface Category {
+  kind: CategoryKind
+  dishCount?: number
+  description?: string
   id: number
   name: string
   sortOrder: number
@@ -33,6 +38,14 @@ export interface Category {
 }
 
 export interface Dish {
+  categoryName?: string
+  cuisineName?: string
+  cuisineId?: number | null
+  region?: string
+  servings?: number | null
+  ingredients?: string
+  steps?: string
+  imageGenerated?: boolean
   id: number
   name: string
   description?: string

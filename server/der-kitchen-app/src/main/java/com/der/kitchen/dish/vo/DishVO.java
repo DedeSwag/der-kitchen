@@ -18,9 +18,17 @@ public class DishVO {
     private String imageUrl;
     /** 图片缩略图地址，若存在则返回 */
     private String thumbnailUrl;
+    private Boolean imageGenerated;
     /** 关联的文件 ID；管理端可通过 /api/common/file/{fileId} 刷新地址 */
     private Long imageFileId;
     private Long categoryId;
+    private Long cuisineId;
+    private String categoryName;
+    private String cuisineName;
+    private String region;
+    private Integer servings;
+    private String ingredients;
+    private String steps;
     private Integer cookingTime;
     private String status;
     private Boolean isListed;
@@ -34,6 +42,11 @@ public class DishVO {
         vo.setDescription(dish.getDescription());
         vo.setImageFileId(dish.getImageFileId());
         vo.setCategoryId(dish.getCategoryId());
+        vo.setCuisineId(dish.getCuisineId());
+        vo.setRegion(dish.getRegion());
+        vo.setServings(dish.getServings());
+        vo.setIngredients(dish.getIngredients());
+        vo.setSteps(dish.getSteps());
         vo.setCookingTime(dish.getCookingTime());
         vo.setStatus(dish.getStatus());
         vo.setIsListed(dish.getIsListed());

@@ -22,4 +22,7 @@ public class FileAccessVO {
 
     /** 缩略图预签名访问地址，非图片文件为空 */
     private String thumbnailUrl;
+
+    /** 菜谱图库中的生成示意图，替换成普通上传文件后不再标注。 */
+    private boolean generated;
 }

@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -22,7 +23,7 @@ public class CategoryController {
 
     @Operation(summary = "获取分类列表（仅active）")
     @GetMapping
-    public R<List<CategoryVO>> list() {
-        return R.ok(categoryService.listActive().stream().map(CategoryVO::from).toList());
+    public R<List<CategoryVO>> list(@RequestParam(defaultValue = "menu") String kind) {
+        return R.ok(categoryService.listActive(kind).stream().map(CategoryVO::from).toList());
     }
 }

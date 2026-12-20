@@ -11,7 +11,6 @@ import io.minio.RemoveObjectArgs;
 import io.minio.http.Method;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
 import java.util.concurrent.TimeUnit;
@@ -21,12 +20,12 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * MinIO 常用操作封装，供 FileService 调用
  */
-@Component
 @RequiredArgsConstructor
 @Slf4j
 public class MinioTemplate {
 
     private final MinioClient minioClient;
+    private final MinioClient downloads;
     private final MinioProperties properties;
     private final Set<String> readyBuckets = ConcurrentHashMap.newKeySet();
 
@@ -65,7 +64,7 @@ public class MinioTemplate {
         String b = bucket != null ? bucket : properties.getBucket();
         int expiry = Math.max(60, properties.getPresignedExpirySeconds());
         try {
-            return minioClient.getPresignedObjectUrl(
+            return downloads.getPresignedObjectUrl(
                     GetPresignedObjectUrlArgs.builder()
                             .method(Method.GET)
                             .bucket(b)

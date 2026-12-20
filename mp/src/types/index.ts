@@ -17,6 +17,8 @@ export interface LoginResponse {
 }
 
 export interface Category {
+  kind: 'menu' | 'cuisine'
+  description?: string
   id: number
   name: string
   sortOrder: number
@@ -24,6 +26,14 @@ export interface Category {
 }
 
 export interface Dish {
+  categoryName?: string
+  cuisineName?: string
+  cuisineId?: number
+  region?: string
+  servings?: number
+  ingredients?: string
+  steps?: string
+  imageGenerated?: boolean
   id: number
   name: string
   categoryId: number

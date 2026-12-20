@@ -8,10 +8,10 @@
 
     <view class="tabs">
       <view class="tab" :class="{ active: activeTab === 'pending' }" @tap="activeTab = 'pending'">
-        待接单 {{ pendingCount }}
+        待接单 {{ loadError && !orderList.length ? '—' : pendingCount }}
       </view>
       <view class="tab" :class="{ active: activeTab === 'working' }" @tap="activeTab = 'working'">
-        制作中 {{ ongoingCount }}
+        制作中 {{ loadError && !orderList.length ? '—' : ongoingCount }}
       </view>
       <view class="tab" :class="{ active: activeTab === 'all' }" @tap="activeTab = 'all'">今日全部</view>
     </view>
@@ -20,6 +20,9 @@
       <button class="subscribe-btn" size="mini" @tap="requestWechatSubscription">开启一次提醒</button>
     </view>
 
+    <view v-if="loadError" class="order-retry" role="button" @tap="loadOrders()">
+      {{ displayList.length ? '未能更新，仍显示上次的订单' : loadError }}，点击重试
+    </view>
     <!-- 订单列表 -->
     <scroll-view
       scroll-y
@@ -28,8 +31,9 @@
       refresher-enabled
       :refresher-triggered="refreshing"
       @refresherrefresh="onRefresh"
+      @scrolltolower="more"
     >
-      <view v-for="order in displayList" :key="order.id" class="admin-order-card surface">
+      <view v-for="order in visibleOrders" :key="order.id" class="admin-order-card surface">
         <!-- 头部 -->
         <view class="aoc-header">
           <text class="aoc-meal">{{ formatMealLabel(order.mealDate, order.mealType) }}</text>
@@ -40,9 +44,11 @@
 
         <view class="aoc-meta">{{ order.userNickname || '家人' }} · #{{ order.id }} · {{ order.createTime.slice(11, 16) }} 下单</view>
         <view class="aoc-dishes">
-          <text v-for="item in order.items" :key="item.id" class="aoc-dish-item">
-            {{ item.dishName }} <text class="qty">× {{ item.quantity }}</text><text v-if="item.isExtra" class="extra"> 加菜</text>
-          </text>
+          <view v-for="item in order.items" :key="item.id" class="aoc-dish-item"
+            role="button" :aria-label="'查看' + item.dishName + '食谱'" @tap="viewRecipe(item.dishId)">
+            <text>{{ item.dishName }} <text class="qty">× {{ item.quantity }}</text><text v-if="item.isExtra" class="extra"> 加菜</text></text>
+            <text v-if="item.dishId" class="recipe-link">看食谱</text>
+          </view>
         </view>
 
         <!-- 备注 -->
@@ -70,8 +76,9 @@
         </view>
       </view>
 
-      <!-- 空状态 -->
-      <Empty v-if="!loading && displayList.length === 0" icon="order" :text="emptyText" />
+      <view v-if="visibleOrders.length < displayList.length" class="order-more" @tap="more">继续加载</view>
+      <view v-if="loading && !displayList.length" class="order-more">正在加载订单…</view>
+      <Empty v-else-if="!loadError && !displayList.length" icon="order" :text="emptyText" />
     </scroll-view>
   </view>
 </template>
@@ -79,7 +86,7 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted, watch } from 'vue'
 import { onShow, onHide } from '@dcloudio/uni-app'
-import { getAdminOrders, transitOrderStatus } from '@/api/order'
+import { getAdminOrders, transitOrderStatus, type OrderQuery } from '@/api/order'
 import {
   getAdminNotifications,
   getSubscriptionConfig,
@@ -102,10 +109,13 @@ const updatingId = ref<number | null>(null)
 const showBanner = ref(false)
 const bannerText = ref('新订单来啦！')
 const subscriptionConfig = ref<SubscriptionConfig | null>(null)
-let pollTimer: any = null
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let bannerTimer: ReturnType<typeof setTimeout> | undefined
 let lastNotificationId: number | null = null
 
 const loading = ref(true)
+const loadError = ref('')
+const limit = ref(20)
 const emptyText = computed(() => ({
   pending: '暂无待接订单', working: '还没有制作中的订单', all: '今日暂无订单',
 })[activeTab.value])
@@ -116,28 +126,54 @@ const displayList = computed(() => {
   return todayList.value
 })
 
+const visibleOrders = computed(() => displayList.value.slice(0, limit.value))
+function more() {
+  if (limit.value < displayList.value.length) limit.value += 20
+}
+
+function viewRecipe(id: number) {
+  if (id) uni.navigateTo({ url: '/pages/dish/detail?kitchen=1&id=' + id })
+}
+
 function canCancel(status: string) {
   return ['pending', 'preparing', 'cooking'].includes(status)
 }
 
 let loadId = 0
 let fetching = false
+
+// 待接单和制作中在同一批数据中统计。超过一页时也要取到排在后面的订单。
+async function loadGroup(filter: OrderQuery, id: number) {
+  const pageSize = 50
+  const first = await getAdminOrders({ ...filter, pageNum: 1, pageSize }, false)
+  if (first.records.length >= first.total) return first.records
+  const orders = new Map(first.records.map(order => [order.id, order]))
+  for (let pageNum = 2; id === loadId && pageNum <= Math.ceil(first.total / pageSize); pageNum++) {
+    const page = await getAdminOrders({ ...filter, pageNum, pageSize }, false)
+    page.records.forEach(order => orders.set(order.id, order))
+  }
+  return [...orders.values()]
+}
+
 async function loadOrders(silent = false) {
   if (silent && fetching) return
   const id = ++loadId
   fetching = true
+  if (!silent) loading.value = true
   try {
     // 电脑接单不会产生新消息，数量和卡片都以同一次订单查询为准。
     const date = today()
     const [active, daily] = await Promise.all([
-      getAdminOrders({ status: 'ongoing', pageSize: 50 }, !silent),
-      activeTab.value === 'all' ? getAdminOrders({ startDate: date, endDate: date, pageSize: 50 }, !silent) : null,
+      loadGroup({ status: 'ongoing' }, id),
+      activeTab.value === 'all' ? loadGroup({ startDate: date, endDate: date }, id) : null,
     ])
     if (id !== loadId) return
-    orderList.value = active.records
-    if (daily) todayList.value = daily.records
-  } catch { /* 刷新失败保留现有订单 */ }
-  finally {
+    orderList.value = active
+    if (daily) todayList.value = daily
+    loadError.value = ''
+  } catch (error) {
+    if (id === loadId) loadError.value = error instanceof Error ? error.message : '订单加载失败'
+  } finally {
     if (id === loadId) {
       fetching = false
       loading.value = false
@@ -146,10 +182,8 @@ async function loadOrders(silent = false) {
 }
 
 watch(activeTab, tab => {
-  if (tab === 'all') {
-    loading.value = true
-    loadOrders()
-  }
+  limit.value = 20
+  if (tab === 'all' || loadError.value) loadOrders()
 })
 
 async function pollNotifications() {
@@ -174,7 +208,8 @@ async function pollNotifications() {
     bannerText.value = `${latest.title} · ${latest.content}`
     showBanner.value = true
     uni.vibrateShort({})
-    setTimeout(() => { showBanner.value = false }, 3000)
+    clearTimeout(bannerTimer)
+    bannerTimer = setTimeout(() => { showBanner.value = false }, 3000)
     await Promise.all(orders.map(item => markNotificationRead(item.id)))
   } catch { /* 忽略 */ }
 }
@@ -248,7 +283,16 @@ function startPoll() {
 }
 
 function stopPoll() {
-  if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null }
+  if (pollTimer !== null) clearInterval(pollTimer)
+  pollTimer = null
+}
+
+function cancelLoads() {
+  loadId++
+  fetching = false
+  stopPoll()
+  clearTimeout(bannerTimer)
+  showBanner.value = false
 }
 
 onShow(() => {
@@ -258,8 +302,8 @@ onShow(() => {
   pollNotifications()
 })
 
-onHide(() => { stopPoll() })
-onUnmounted(() => { stopPoll() })
+onHide(cancelLoads)
+onUnmounted(cancelLoads)
 </script>
 
 <style lang="scss" scoped>
@@ -274,11 +318,15 @@ onUnmounted(() => { stopPoll() })
 .subscribe-row { padding: 18rpx 30rpx; font-size: var(--font-xs); color: var(--text-regular); background: var(--color-primary-light); }
 .subscribe-btn { margin: 0; background: transparent; color: var(--color-primary); font-size: 24rpx; }
 .subscribe-btn::after { border-color: var(--color-primary); }
+.order-retry, .order-more { text-align: center; font-size: var(--font-sm); padding: 24rpx 20rpx; color: var(--text-secondary); }
+.order-retry { background: var(--color-primary-light); color: var(--color-primary); }
 .order-scroll { flex: 1; height: 0; min-height: 0; }
 .admin-order-card { padding: 30rpx; margin: 24rpx 26rpx; }
 .aoc-meal { font-size: 34rpx; font-weight: 600; }
 .aoc-meta { color: var(--text-secondary); margin-top: 8rpx; font-size: var(--font-xs); }
-.aoc-dishes { display: flex; flex-wrap: wrap; gap: 10rpx 32rpx; margin: 26rpx 0 16rpx; font-size: 32rpx; font-weight: 600; }
+.aoc-dishes { margin: 16rpx 0; font-size: 31rpx; font-weight: 600; }
+.aoc-dish-item { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 76rpx; }
+.recipe-link { flex: none; color: var(--color-primary); font-size: var(--font-sm); font-weight: 500; }
 .qty { color: var(--text-secondary); font-weight: 400; font-size: var(--font-md); }
 .extra { color: var(--color-primary); font-size: 24rpx; }
 .aoc-notes { display: flex; flex-wrap: wrap; gap: 8rpx 22rpx; line-height: 1.5; font-size: var(--font-sm); color: var(--text-regular); word-break: break-all; }

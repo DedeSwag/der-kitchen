@@ -1,15 +1,15 @@
 import request from '@/utils/request'
-import type { Category } from '@/types'
+import type { Category, CategoryKind } from '@/types'
 
-export function getCategories() {
-  return request.get<any, Category[]>('/api/v1/admin/categories')
+export function getCategories(kind: CategoryKind = 'menu') {
+  return request.get<any, Category[]>('/api/v1/admin/categories', { params: { kind } })
 }
 
-export function createCategory(data: { name: string; sortOrder?: number }) {
+export function createCategory(data: { name: string; kind?: CategoryKind; description?: string; sortOrder?: number }) {
   return request.post<any, Category>('/api/v1/admin/categories', data)
 }
 
-export function updateCategory(id: number, data: { name?: string; sortOrder?: number; status?: string }) {
+export function updateCategory(id: number, data: { name?: string; description?: string; sortOrder?: number; status?: string }) {
   return request.put<any, Category>(`/api/v1/admin/categories/${id}`, data)
 }
 

@@ -468,6 +468,100 @@ class DatabaseBaselineIntegrationTest {
 
     @Test
     @Transactional
+    void filtersRecipesAndHonorsBothVisibilitySwitches() throws Exception {
+        String token = adminLogin("Abc@1234");
+        String auth = "Bearer " + token;
+        Long menuId = jdbcTemplate.queryForObject(
+                "SELECT id FROM dish_category WHERE name = '家常菜' AND kind = 'menu'", Long.class);
+        Long fileId = uploadImage(token, "recipe.png").getId();
+        String created = mockMvc.perform(post("/api/v1/admin/categories")
+                        .header("Authorization", auth).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"name":"客家菜","description":"闽西家常","kind":"cuisine"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.description").value("闽西家常"))
+                .andReturn().getResponse().getContentAsString();
+        long cuisineId = objectMapper.readTree(created).at("/data/id").asLong();
+
+        mockMvc.perform(get("/api/v1/categories").header("Authorization", auth))
+                .andExpect(jsonPath("$.data[?(@.id == " + cuisineId + ")]").isEmpty());
+        mockMvc.perform(post("/api/v1/admin/dishes").header("Authorization", auth)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"name":"类型反了","categoryId":%d,"cuisineId":%d,"imageFileId":%d}
+                                """.formatted(cuisineId, menuId, fileId)))
+                .andExpect(status().isNotFound());
+        String result = mockMvc.perform(post("/api/v1/admin/dishes")
+                        .header("Authorization", auth).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"name":"酿豆腐","categoryId":%d,"cuisineId":%d,"region":"闽西·宁化",
+                                 "servings":3,"cookingTime":25,"imageFileId":%d,
+                                 "ingredients":"豆腐 1块\\n猪肉 100克\\n萝卜干 15克","steps":"拌馅\\n煎熟"}
+                                """.formatted(menuId, cuisineId, fileId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.imageGenerated").value(false))
+                .andReturn().getResponse().getContentAsString();
+        long id = objectMapper.readTree(result).at("/data/id").asLong();
+        mockMvc.perform(get("/api/v1/admin/categories").param("kind", "cuisine").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].dishCount").value(1));
+        mockMvc.perform(get("/api/v1/dishes/page").header("Authorization", auth)
+                        .param("categoryId", menuId.toString()).param("cuisineId", String.valueOf(cuisineId))
+                        .param("keyword", "猪肉").param("maxCookingTime", "25"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.records[0].id").value(id))
+                .andExpect(jsonPath("$.data.records[0].categoryName").value("家常菜"))
+                .andExpect(jsonPath("$.data.records[0].cuisineName").value("客家菜"))
+                .andExpect(jsonPath("$.data.records[0].steps").doesNotExist());
+        mockMvc.perform(get("/api/v1/dishes/page").header("Authorization", auth).param("keyword", "客家菜"))
+                .andExpect(jsonPath("$.data.total").value(1));
+        for (String term : List.of("福建客家菜", "闽西客家", "三明　豆腐", "猪肉 菜脯", "福建 宁化")) {
+            mockMvc.perform(get("/api/v1/dishes/page").header("Authorization", auth).param("keyword", term))
+                    .andExpect(jsonPath("$.data.total").value(1));
+        }
+        for (String term : List.of("%", "_", "龙岩", "客家菜 番茄", "广东 豆腐")) {
+            mockMvc.perform(get("/api/v1/dishes/page").header("Authorization", auth).param("keyword", term))
+                    .andExpect(jsonPath("$.data.total").value(0));
+        }
+        mockMvc.perform(get("/api/v1/dishes/page").header("Authorization", auth).param("maxCookingTime", "24"))
+                .andExpect(jsonPath("$.data.total").value(0));
+        mockMvc.perform(get("/api/v1/dishes/{id}", id).header("Authorization", auth))
+                .andExpect(jsonPath("$.data.steps").value("拌馅\n煎熟"));
+        mockMvc.perform(delete("/api/v1/admin/categories/{id}", cuisineId).header("Authorization", auth))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/v1/admin/categories/{id}", cuisineId).header("Authorization", auth)
+                        .contentType(APPLICATION_JSON).content("{\"status\":\"hidden\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.kind").value("cuisine"))
+                .andExpect(jsonPath("$.data.description").value("闽西家常"));
+        mockMvc.perform(get("/api/v1/dishes/page").header("Authorization", auth).param("keyword", "菜脯"))
+                .andExpect(jsonPath("$.data.total").value(0));
+        mockMvc.perform(get("/api/v1/dishes/by-ids").param("ids", String.valueOf(id)).header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        mockMvc.perform(get("/api/v1/dishes/{id}", id).header("Authorization", auth))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(put("/api/v1/admin/dishes/{id}", id).header("Authorization", auth)
+                        .contentType(APPLICATION_JSON).content("{\"region\":\"长汀\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.cuisineId").value(cuisineId))
+                .andExpect(jsonPath("$.data.servings").value(3));
+        mockMvc.perform(put("/api/v1/admin/dishes/{id}", id).header("Authorization", auth)
+                        .contentType(APPLICATION_JSON).content("""
+                                {"cuisineId":null,"cookingTime":null,"servings":null,"steps":""}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.servings").doesNotExist())
+                .andExpect(jsonPath("$.data.cookingTime").doesNotExist())
+                .andExpect(jsonPath("$.data.cuisineId").doesNotExist());
+        mockMvc.perform(get("/api/v1/dishes/by-ids").param("ids", id + "," + id).header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].id").value(id));
+    }
+
+    @Test
+    @Transactional
     void closesCategoryDishFileAndFavoriteLifecycle() throws Exception {
         User admin = userMapper.selectOne(
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<User>()

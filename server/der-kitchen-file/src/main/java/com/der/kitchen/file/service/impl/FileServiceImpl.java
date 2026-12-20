@@ -24,6 +24,9 @@ import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -155,12 +158,31 @@ public class FileServiceImpl implements FileService {
         if (row == null) {
             throw new BizException(404, "文件不存在");
         }
+        return sign(row);
+    }
+
+    @Override
+    public Map<Long, FileAccessVO> getAccessUrls(Collection<Long> fileIds) {
+        if (fileIds.isEmpty()) return Map.of();
+        Map<Long, FileAccessVO> result = new HashMap<>();
+        for (SysFile row : sysFileMapper.selectBatchIds(fileIds)) {
+            try {
+                result.put(row.getId(), sign(row));
+            } catch (BizException e) {
+                log.warn("图片签名失败，已跳过: fileId={}, code={}", row.getId(), e.getCode());
+            }
+        }
+        return result;
+    }
+
+    private FileAccessVO sign(SysFile row) {
         String url = minioTemplate.getPresignedUrl(row.getBucket(), row.getFileKey());
         String thumbnailUrl = StrUtil.isNotBlank(row.getThumbKey())
                 ? minioTemplate.getPresignedUrl(row.getBucket(), row.getThumbKey())
                 : null;
         return FileAccessVO.builder()
-                .fileId(fileId)
+                .fileId(row.getId())
+                .generated(row.getFileKey().startsWith("images/catalog/"))
                 .url(url)
                 .thumbnailUrl(thumbnailUrl)
                 .build();

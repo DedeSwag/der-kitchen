@@ -34,7 +34,8 @@ class DatabaseBaselineSourceTest {
                             "V1__init.sql",
                             "V1_1__remove_foreign_keys.sql",
                             "V2__monitor_tasks.sql",
-                            "V3__monitor_multiple_recipients.sql");
+                            "V3__monitor_multiple_recipients.sql",
+                            "V4__dish_recipes.sql");
         }
 
         String sql = new ClassPathResource("db/migration/V1__init.sql")
@@ -69,6 +70,11 @@ class DatabaseBaselineSourceTest {
                 .doesNotContain("FOREIGN KEY")
                 .doesNotContain("REFERENCES ")
                 .doesNotContain("ck_sys_notification_source");
+
+        String recipes = new ClassPathResource("db/migration/V4__dish_recipes.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        assertThat(recipes).contains("ADD COLUMN kind", "ADD COLUMN cuisine_id", "ADD COLUMN ingredients",
+                "ADD COLUMN steps", "uk_dish_catalog_key").doesNotContain("FOREIGN KEY", "REFERENCES ");
 
         String recipientsSql = new ClassPathResource("db/migration/V3__monitor_multiple_recipients.sql")
                 .getContentAsString(StandardCharsets.UTF_8);

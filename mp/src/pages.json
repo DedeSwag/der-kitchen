@@ -1,6 +1,6 @@
 {
   "pages": [
-    { "path": "pages/home/index", "style": { "navigationBarTitleText": "陈哥厨房" } },
+    { "path": "pages/home/index", "style": { "navigationBarTitleText": "陈哥厨房", "enablePullDownRefresh": true, "onReachBottomDistance": 360 } },
     { "path": "pages/dish/detail", "style": { "navigationBarTitleText": "菜品详情" } },
     { "path": "pages/order/list", "style": { "navigationBarTitleText": "我的订单" } },
     { "path": "pages/order/confirm", "style": { "navigationBarTitleText": "确认订单" } },

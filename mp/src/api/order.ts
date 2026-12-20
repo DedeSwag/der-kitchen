@@ -14,7 +14,7 @@ export function createOrder(data: {
 }
 
 /** 获取订单列表 */
-interface OrderQuery {
+export interface OrderQuery {
   status?: string
   mealType?: string
   startDate?: string
@@ -28,8 +28,8 @@ export function getOrders(params?: OrderQuery, showError = true) {
 }
 
 /** 获取订单详情 */
-export function getOrderDetail(id: number) {
-  return http.get<Order>(`/orders/${id}`)
+export function getOrderDetail(id: number, showError = true) {
+  return request<Order>({ url: `/orders/${id}`, showError })
 }
 
 /** 加菜 */
@@ -39,7 +39,7 @@ export function addOrderItems(orderId: number, items: { dishId: number; quantity
 
 /** 取消订单 */
 export function cancelOrder(id: number) {
-  return http.post(`/orders/${id}/cancel`)
+  return request<void>({ url: `/orders/${id}/cancel`, method: 'POST', showError: false })
 }
 
 /* ===== 管理端 ===== */

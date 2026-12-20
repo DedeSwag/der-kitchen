@@ -5,6 +5,7 @@ import { getUserUnreadNotificationCount } from '@/api/notification'
 export const useAppStore = defineStore('app', () => {
   // 当前选中的用餐时段
   const selectedMealType = ref(getDefaultMealType())
+  const menuVersion = ref(0)
 
   // 管理端 - 待处理订单数
   const pendingCount = ref(0)
@@ -40,5 +41,5 @@ export const useAppStore = defineStore('app', () => {
     selectedMealType.value = getDefaultMealType()
   }
 
-  return { selectedMealType, pendingCount, unreadCount, refreshBadge, resetMealType }
+  return { selectedMealType, menuVersion, pendingCount, unreadCount, refreshBadge, resetMealType }
 })

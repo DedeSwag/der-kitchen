@@ -28,20 +28,20 @@ public class AdminCategoryController {
 
     @Operation(summary = "获取所有分类（含hidden）")
     @GetMapping
-    public R<List<CategoryVO>> listAll() {
-        return R.ok(categoryService.listAll().stream().map(CategoryVO::from).toList());
+    public R<List<CategoryVO>> listAll(@RequestParam(defaultValue = "menu") String kind) {
+        return R.ok(categoryService.listForAdmin(kind));
     }
 
     @Operation(summary = "新增分类")
     @PostMapping
     public R<CategoryVO> create(@Valid @RequestBody CategoryCreateRequest req) {
-        return R.ok(CategoryVO.from(categoryService.create(req.getName(), req.getSortOrder())));
+        return R.ok(CategoryVO.from(categoryService.create(req)));
     }
 
     @Operation(summary = "修改分类")
     @PutMapping("/{id}")
     public R<CategoryVO> update(@PathVariable @Positive Long id, @Valid @RequestBody CategoryUpdateRequest req) {
-        return R.ok(CategoryVO.from(categoryService.update(id, req.getName(), req.getSortOrder(), req.getStatus())));
+        return R.ok(CategoryVO.from(categoryService.update(id, req)));
     }
 
     @Operation(summary = "删除分类")

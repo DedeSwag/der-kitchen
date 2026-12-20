@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOrderDetail, transitOrderStatus } from '@/api/order'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import RecipeDrawer from '@/components/RecipeDrawer.vue'
 import OrderStep from '@/components/OrderStep.vue'
 import { mealLabels, statusLabels, statusColors } from '@/utils/order'
 import type { OrderDetail } from '@/types'
@@ -14,6 +15,7 @@ const orderId = Number(route.params.id)
 
 const order = ref<OrderDetail | null>(null)
 const loading = ref(false)
+const previewId = ref<number>()
 
 async function fetchDetail() {
   loading.value = true
@@ -59,7 +61,14 @@ onMounted(fetchDetail)
       <!-- 菜品明细 -->
       <h4 style="margin-bottom:12px">菜品明细</h4>
       <el-table :data="order.items" stripe size="small">
-        <el-table-column prop="dishName" label="菜品" />
+        <el-table-column label="菜品" min-width="138">
+          <template #default="{ row }">
+            <span>{{ row.dishName }}</span>
+            <el-button v-if="row.dishId" class="open-recipe" type="primary" link @click="previewId = row.dishId">
+              看食谱
+            </el-button>
+          </template>
+        </el-table-column>
         <el-table-column prop="quantity" label="数量" width="80" />
         <el-table-column label="类型" width="100">
           <template #default="{ row }">
@@ -68,6 +77,7 @@ onMounted(fetchDetail)
           </template>
         </el-table-column>
       </el-table>
+      <RecipeDrawer v-model="previewId" />
 
       <!-- 操作按钮 -->
       <div style="margin-top:20px;display:flex;gap:12px">
@@ -79,5 +89,6 @@ onMounted(fetchDetail)
 </template>
 
 <style scoped>
+.open-recipe { margin-left: 8px; }
 .page-header { display: flex; gap: 16px; align-items: center; margin-bottom: 22px; }
 </style>

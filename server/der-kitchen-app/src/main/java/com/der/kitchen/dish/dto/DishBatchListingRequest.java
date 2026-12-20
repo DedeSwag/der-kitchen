@@ -11,7 +11,7 @@ import java.util.List;
 public class DishBatchListingRequest {
 
     @NotEmpty(message = "菜品ID列表不能为空")
-    private List<@Positive(message = "菜品ID必须为正数") Long> ids;
+    private List<@NotNull @Positive(message = "菜品ID必须为正数") Long> ids;
 
     @NotNull(message = "上下架状态不能为空")
     private Boolean isListed;
